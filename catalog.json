@@ -1,0 +1,20 @@
+{
+  "store": "Hikmah Store",
+  "os": "Hikmah OS 2.0 (Zahida)",
+  "repo": "https://github.com/cobragolem-tech/hikmahstore",
+  "updated_utc": "2026-12-11T10:55:12Z",
+  "apps": [
+    {
+      "id": "markaz",
+      "name": "Markaz",
+      "version": "2.0.0",
+      "category": "System",
+      "arch": "amd64",
+      "description": "Native GTK3/VTE dark command terminal for Hikmah OS 2.0",
+      "package": "pool/markaz_2.0.0_amd64.hik",
+      "icon": "apps/markaz/icon.png",
+      "size_bytes": 9960,
+      "sha256": "3b3b48da6ab3480ffbae2e6f620aedab2a3d26ad871df11d9bff3dc6dc2ec76c"
+    }
+  ]
+}
