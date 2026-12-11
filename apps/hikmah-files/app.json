@@ -1,12 +1,12 @@
 {
   "id": "hikmah-files",
   "name": "Hikmah Files",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "category": "System",
   "arch": "amd64",
-  "description": "Patched Thunar File Manager with User-Jail privacy and This PC view",
-  "package": "pool/hikmah-files_2.0.0_amd64.hik",
+  "description": "Fully rebranded Hikmah Files Manager with User-Jail privacy and This PC view",
+  "package": "pool/hikmah-files_2.0.1_amd64.hik",
   "icon": "apps/hikmah-files/icon.png",
-  "size_bytes": 621988,
-  "sha256": "cb294d4f748b81dc5e6d5e72f40018b611d7ab98797b1d31796f68e64ecc7ce5"
+  "size_bytes": 621756,
+  "sha256": "48852cf55687aea22e71f18f322022a4b378c03301c1e0731aff68a4895a5b39"
 }
