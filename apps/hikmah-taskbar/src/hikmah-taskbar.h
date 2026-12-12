@@ -37,10 +37,10 @@
 #define MAX_RECENTS      32
 
 typedef enum {
-    SM_VIEW_DEFAULT = 0,   /* Top 4 Recent + Separator + Pinned Start Apps */
-    SM_VIEW_ALL_AZ  = 1,   /* A-Z Grouped All Programs */
-    SM_VIEW_AZ_GRID = 2,   /* Alphabet Jump Grid (#, A-Z) */
-    SM_VIEW_SEARCH  = 3    /* Universal Search: Programs + Divider + Files */
+    SM_VIEW_DEFAULT = 0,
+    SM_VIEW_ALL_AZ  = 1,
+    SM_VIEW_AZ_GRID = 2,
+    SM_VIEW_SEARCH  = 3
 } StartViewMode;
 
 typedef struct {
@@ -84,6 +84,7 @@ typedef struct {
     /* Screen & responsive metrics */
     int mon_x, mon_y, mon_w, mon_h;
     int bar_h;
+    int actual_bar_h;
     int icon_px;
     bool has_xcomposite;
 
@@ -139,7 +140,7 @@ typedef struct {
     GtkWidget *notif_list_box;
     GtkWidget *dnd_switch;
     gint64 last_cal_close_us;
-    int cal_target_x, cal_target_y;
+    int cal_last_placed_w, cal_last_placed_h;
     NotifItem notifs[MAX_NOTIFS];
     int notif_count;
     guint32 next_notif_id;
@@ -161,8 +162,8 @@ typedef struct {
     StartViewMode sm_view;
     bool sm_ctx_open;
     gint64 last_menu_close_us;
-    int sm_target_x, sm_target_y;
-    GtkWidget *az_letter_headers[27]; /* 0='#', 1..26='A'..'Z' */
+    int sm_last_placed_w, sm_last_placed_h;
+    GtkWidget *az_letter_headers[27];
 
     /* Start Menu Persistent Pins & Auto-Recent Apps */
     char sm_pins[MAX_PINS][128];
@@ -188,6 +189,7 @@ typedef struct {
 } HikmahShell;
 
 /* Shared utility & sync API (hikmah-taskbar.c) */
+int hikmah_effective_bar_h(HikmahShell *sh);
 void hikmah_ensure_config_dir(HikmahShell *sh);
 void hikmah_spawn_detached(const char *cmd);
 void hikmah_open_folder(const char *path);

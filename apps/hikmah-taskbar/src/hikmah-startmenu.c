@@ -1,5 +1,9 @@
 /*
- * Hikmah Start Menu — Complete Phase 4B Hard-Boxed Windows 7 Layout
+ * Hikmah Start Menu — Phase 4 Final Polish
+ *   - Exact flush positioning on top edge of taskbar using real allocated height
+ *   - Unfocused clean search box on open (crisp visible placeholder) + instant
+ *     type-anywhere-to-search keyboard capture
+ *   - Syncs with custom color + Light/Dark theme automatically
  */
 
 #include "hikmah-taskbar.h"
@@ -37,7 +41,7 @@ static void load_sm_pins(HikmahShell *sh) {
     char line[160];
     while (fgets(line, sizeof(line), f) && sh->sm_pin_count < MAX_PINS) {
         line[strcspn(line, "\r\n")] = 0;
-        if (line[0] && line[0] != '#') {
+        if (line[0] && line[0] != '#' && strcasecmp(line, "thunar-bulk-rename") != 0) {
             snprintf(sh->sm_pins[sh->sm_pin_count++], 128, "%.127s", line);
         }
     }
@@ -96,6 +100,7 @@ static void load_recents(HikmahShell *sh) {
         if (!p1 || !p2) continue;
         *p1 = 0;
         *p2 = 0;
+        if (strcasecmp(line, "thunar-bulk-rename") == 0) continue;
         RecentEntry *r = &sh->recents[sh->recent_count++];
         snprintf(r->app_id, sizeof(r->app_id), "%.127s", line);
         r->count = atoi(p1 + 1);
@@ -134,9 +139,40 @@ void hikmah_startmenu_record_launch(HikmahShell *sh, const char *app_id) {
     save_recents(sh);
 }
 
-/* ==================== VISIBILITY & FLUSH BOTTOM-LEFT PLACEMENT ==================== */
+/* ==================== EXACT PIXEL-FLUSH PLACEMENT ABOVE TASKBAR ==================== */
+static void place_start_menu_flush(HikmahShell *sh, int actual_h) {
+    int bh = hikmah_effective_bar_h(sh);
+    int mx = sh->mon_x;
+    int my = sh->mon_y + sh->mon_h - bh - actual_h;
+    if (my < sh->mon_y) my = sh->mon_y;
+    gtk_window_move(GTK_WINDOW(sh->menu_win), mx, my);
+}
+
+static void on_sm_size_allocate(GtkWidget *w, GdkRectangle *alloc, gpointer data) {
+    (void)w;
+    HikmahShell *sh = (HikmahShell *)data;
+    if (!gtk_widget_get_visible(sh->menu_win)) return;
+    if (alloc->width != sh->sm_last_placed_w || alloc->height != sh->sm_last_placed_h) {
+        sh->sm_last_placed_w = alloc->width;
+        sh->sm_last_placed_h = alloc->height;
+        place_start_menu_flush(sh, alloc->height);
+    }
+}
+
+static gboolean sm_post_show_place_idle(gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    if (sh->menu_win && gtk_widget_get_visible(sh->menu_win)) {
+        int aw = 0, ah = 0;
+        gtk_window_get_size(GTK_WINDOW(sh->menu_win), &aw, &ah);
+        if (ah > 0) place_start_menu_flush(sh, ah);
+    }
+    return G_SOURCE_REMOVE;
+}
+
 void hikmah_startmenu_hide(HikmahShell *sh) {
     sh->sm_ctx_open = false;
+    sh->sm_last_placed_w = 0;
+    sh->sm_last_placed_h = 0;
     if (sh->menu_win && gtk_widget_get_visible(sh->menu_win)) {
         gtk_widget_hide(sh->menu_win);
         sh->last_menu_close_us = g_get_monotonic_time();
@@ -144,14 +180,6 @@ void hikmah_startmenu_hide(HikmahShell *sh) {
     if (sh->start_btn) {
         gtk_style_context_remove_class(gtk_widget_get_style_context(sh->start_btn), "active");
     }
-}
-
-static gboolean sm_reposition_idle(gpointer data) {
-    HikmahShell *sh = (HikmahShell *)data;
-    if (sh->menu_win && gtk_widget_get_visible(sh->menu_win)) {
-        gtk_window_move(GTK_WINDOW(sh->menu_win), sh->sm_target_x, sh->sm_target_y);
-    }
-    return G_SOURCE_REMOVE;
 }
 
 /* ==================== ADD TO DESKTOP & DRAG-TO-DESKTOP ==================== */
@@ -188,7 +216,7 @@ static void on_sm_drag_data_get(GtkWidget *w, GdkDragContext *ctx, GtkSelectionD
     }
 }
 
-/* ==================== APP ROW CLICK & RIGHT-CLICK CONTEXT MENU ==================== */
+/* ==================== APP ROW CLICK & STAY-OPEN RIGHT-CLICK MENU ==================== */
 static void launch_app_entry(HikmahShell *sh, const char *app_id, const char *exec_cmd) {
     hikmah_startmenu_hide(sh);
     if (app_id && app_id[0]) hikmah_startmenu_record_launch(sh, app_id);
@@ -270,14 +298,12 @@ static gboolean on_sm_app_rclick(GtkWidget *btn, GdkEventButton *ev, gpointer da
 
     GtkWidget *menu = gtk_menu_new();
 
-    /* 1. Open */
     GtkWidget *m_open = gtk_menu_item_new_with_label("Open");
     g_object_set_data_full(G_OBJECT(m_open), "app-id",   g_strdup(app_id), g_free);
     g_object_set_data_full(G_OBJECT(m_open), "app-exec", g_strdup(exec_cmd ? exec_cmd : ""), g_free);
     g_signal_connect(m_open, "activate", G_CALLBACK(on_sm_ctx_open), sh);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), m_open);
 
-    /* 2. App-Specific Extra Actions (Markaz -> Open as Root, Thunar -> Open as Root) */
     if (strcasecmp(app_id, "markaz") == 0) {
         GtkWidget *m_root = gtk_menu_item_new_with_label("Open as Root");
         g_object_set_data_full(G_OBJECT(m_root), "root-cmd",
@@ -294,27 +320,23 @@ static gboolean on_sm_app_rclick(GtkWidget *btn, GdkEventButton *ev, gpointer da
 
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
 
-    /* 3. Pin / Unpin Start Menu (synced) */
     bool sp = is_start_pinned(sh, app_id);
     GtkWidget *m_sp = gtk_menu_item_new_with_label(sp ? "Unpin from Start Menu" : "Pin to Start Menu");
     g_object_set_data_full(G_OBJECT(m_sp), "app-id", g_strdup(app_id), g_free);
     g_signal_connect(m_sp, "activate", G_CALLBACK(on_sm_ctx_pin_start), sh);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), m_sp);
 
-    /* 4. Pin / Unpin Taskbar (synced with Taskbar!) */
     bool tp = hikmah_is_taskbar_pinned(sh, app_id);
     GtkWidget *m_tp = gtk_menu_item_new_with_label(tp ? "Unpin from Taskbar" : "Pin to Taskbar");
     g_object_set_data_full(G_OBJECT(m_tp), "app-id", g_strdup(app_id), g_free);
     g_signal_connect(m_tp, "activate", G_CALLBACK(on_sm_ctx_pin_tb), sh);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), m_tp);
 
-    /* 5. Add to Desktop */
     GtkWidget *m_dk = gtk_menu_item_new_with_label("Add to Desktop");
     g_object_set_data_full(G_OBJECT(m_dk), "app-id", g_strdup(app_id), g_free);
     g_signal_connect(m_dk, "activate", G_CALLBACK(on_sm_ctx_add_desk), sh);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), m_dk);
 
-    /* Keep Start Menu open while context menu is active! */
     sh->sm_ctx_open = true;
     g_signal_connect(menu, "deactivate", G_CALLBACK(on_sm_ctx_deactivate), sh);
     gtk_widget_show_all(menu);
@@ -343,7 +365,6 @@ static GtkWidget *make_app_row(HikmahShell *sh, const AppEntry *a) {
     g_signal_connect(btn, "clicked",            G_CALLBACK(on_sm_app_click), sh);
     g_signal_connect(btn, "button-press-event", G_CALLBACK(on_sm_app_rclick), sh);
 
-    /* Enable Drag-to-Desktop shortcut creation from ANY Start Menu view */
     if (a->desktop_path[0]) {
         gtk_drag_source_set(btn, GDK_BUTTON1_MASK, SM_DND_TARGETS, 1, GDK_ACTION_COPY);
         g_signal_connect(btn, "drag-data-get", G_CALLBACK(on_sm_drag_data_get), sh);
@@ -351,7 +372,7 @@ static GtkWidget *make_app_row(HikmahShell *sh, const AppEntry *a) {
     return btn;
 }
 
-/* ==================== A-Z ALPHABET JUMP GRID & SCROLL JUMP ==================== */
+/* ==================== A-Z ALPHABET JUMP GRID & UNIVERSAL FILE SEARCH ==================== */
 typedef struct {
     HikmahShell *sh;
     int bucket;
@@ -393,10 +414,9 @@ static int app_az_bucket(const char *name) {
     if (!name || !name[0]) return 0;
     unsigned char c = (unsigned char)toupper((unsigned char)name[0]);
     if (c >= 'A' && c <= 'Z') return (c - 'A') + 1;
-    return 0; /* '#' bucket */
+    return 0;
 }
 
-/* ==================== UNIVERSAL FILE SEARCH (/home/<user>, depth 3) ==================== */
 typedef struct {
     char name[128];
     char path[640];
@@ -429,7 +449,6 @@ static void search_files_rec(const char *dir_path, const char *q, int depth,
     closedir(d);
 }
 
-/* ==================== MASTER START MENU LEFT-PANE RENDERER ==================== */
 static void clear_sm_list(HikmahShell *sh) {
     GList *ch = gtk_container_get_children(GTK_CONTAINER(sh->sm_list_box));
     for (GList *l = ch; l != NULL; l = l->next) gtk_widget_destroy(GTK_WIDGET(l->data));
@@ -441,26 +460,23 @@ static void add_section_lbl(HikmahShell *sh, const char *txt) {
     GtkWidget *lbl = gtk_label_new(txt);
     gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(lbl), "sm-sec-hdr");
-    gtk_box_pack_start(GTK_BOX(sh->sm_list_box), lbl, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(sh->sm_list_box), lbl, FALSE, FALSE, 1);
 }
 
 static void add_divider(HikmahShell *sh) {
     GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_style_context_add_class(gtk_widget_get_style_context(sep), "sm-sep");
-    gtk_box_pack_start(GTK_BOX(sh->sm_list_box), sep, FALSE, FALSE, 3);
+    gtk_box_pack_start(GTK_BOX(sh->sm_list_box), sep, FALSE, FALSE, 2);
 }
 
 static void render_sm_view(HikmahShell *sh) {
     clear_sm_list(sh);
     const char *q = sh->sm_search_entry ? gtk_entry_get_text(GTK_ENTRY(sh->sm_search_entry)) : "";
 
-    if (q && q[0] != '\0') {
-        sh->sm_view = SM_VIEW_SEARCH;
-    }
+    if (q && q[0] != '\0') sh->sm_view = SM_VIEW_SEARCH;
 
     if (sh->sm_view == SM_VIEW_SEARCH) {
         gtk_label_set_text(GTK_LABEL(sh->sm_all_lbl), "◂  Clear Search");
-        /* 1. Matching Programs */
         add_section_lbl(sh, "Programs");
         int pcnt = 0;
         for (int i = 0; i < sh->app_count; i++) {
@@ -478,8 +494,6 @@ static void render_sm_view(HikmahShell *sh) {
         }
 
         add_divider(sh);
-
-        /* 2. Matching User Files (/home/<user>) */
         add_section_lbl(sh, "Files");
         FileHit hits[12];
         int fcnt = 0;
@@ -545,7 +559,7 @@ static void render_sm_view(HikmahShell *sh) {
         int total = 0;
         for (int i = 0; i < sh->app_count; i++) {
             AppEntry *a = &sh->apps[i];
-            if (a->is_settings) continue; /* Strictly user apps only! */
+            if (a->is_settings) continue;
             int b = app_az_bucket(a->name);
             if (b != last_bucket) {
                 char lbuf[2] = { (b == 0) ? '#' : (char)('A' + (b - 1)), 0 };
@@ -568,25 +582,22 @@ static void render_sm_view(HikmahShell *sh) {
             gtk_box_pack_start(GTK_BOX(sh->sm_list_box), none, FALSE, FALSE, 8);
         }
     } else {
-        /* Default View: Top 4 Auto-Recent/Frequent + Divider + Pinned Start Apps */
         gtk_label_set_text(GTK_LABEL(sh->sm_all_lbl), "▸  All Programs");
 
         int rec_shown = 0;
-        char shown_rec[4][128];
         for (int i = 0; i < sh->recent_count && rec_shown < 4; i++) {
             const AppEntry *a = hikmah_find_app_by_id(sh, sh->recents[i].app_id);
             if (!a || a->is_settings) continue;
             if (rec_shown == 0) add_section_lbl(sh, "Recent");
             gtk_box_pack_start(GTK_BOX(sh->sm_list_box), make_app_row(sh, a), FALSE, FALSE, 0);
-            snprintf(shown_rec[rec_shown++], 128, "%.127s", a->id);
+            rec_shown++;
         }
-        /* Fill up to 4 initial slots if fresh install has < 4 recents yet */
         if (rec_shown == 0) {
             add_section_lbl(sh, "Recent");
             for (int i = 0; i < sh->app_count && rec_shown < 4; i++) {
                 if (sh->apps[i].is_settings) continue;
                 gtk_box_pack_start(GTK_BOX(sh->sm_list_box), make_app_row(sh, &sh->apps[i]), FALSE, FALSE, 0);
-                snprintf(shown_rec[rec_shown++], 128, "%.127s", sh->apps[i].id);
+                rec_shown++;
             }
         }
 
@@ -611,7 +622,7 @@ static void render_sm_view(HikmahShell *sh) {
     gtk_widget_show_all(sh->sm_list_box);
 }
 
-/* ==================== SEARCH, ALL PROGRAMS & KEYBOARD HANDLERS ==================== */
+/* ==================== SEARCH & INSTANT TYPE-ANYWHERE HANDLER ==================== */
 static void on_sm_search_changed(GtkEntry *e, gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     const char *q = gtk_entry_get_text(e);
@@ -646,6 +657,7 @@ static gboolean on_sm_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
         if (sh->sm_view != SM_VIEW_DEFAULT) {
             gtk_entry_set_text(GTK_ENTRY(sh->sm_search_entry), "");
             sh->sm_view = SM_VIEW_DEFAULT;
+            gtk_widget_grab_focus(sh->menu_win);
             render_sm_view(sh);
             return TRUE;
         }
@@ -670,11 +682,19 @@ static gboolean on_sm_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
         g_list_free(ch);
         return TRUE;
     }
-    /* If user starts typing while menu window has focus (not entry), forward into search bar! */
+    /* Search box starts unfocused so placeholder is 100% visible & clean —
+       typing any character immediately focuses & inserts into search! */
     if (!gtk_widget_has_focus(sh->sm_search_entry) &&
         !(ev->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK)) &&
         ev->keyval >= 0x20 && ev->keyval <= 0x7e) {
+        char ch_buf[2] = { (char)ev->keyval, 0 };
+        const char *cur = gtk_entry_get_text(GTK_ENTRY(sh->sm_search_entry));
+        gchar *next = g_strdup_printf("%s%s", cur ? cur : "", ch_buf);
         gtk_widget_grab_focus(sh->sm_search_entry);
+        gtk_entry_set_text(GTK_ENTRY(sh->sm_search_entry), next);
+        gtk_editable_set_position(GTK_EDITABLE(sh->sm_search_entry), -1);
+        g_free(next);
+        return TRUE;
     }
     return FALSE;
 }
@@ -682,13 +702,11 @@ static gboolean on_sm_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
 static gboolean on_sm_focus_out(GtkWidget *w, GdkEventFocus *ev, gpointer data) {
     (void)w; (void)ev;
     HikmahShell *sh = (HikmahShell *)data;
-    if (!sh->sm_ctx_open) {
-        hikmah_startmenu_hide(sh);
-    }
+    if (!sh->sm_ctx_open) hikmah_startmenu_hide(sh);
     return FALSE;
 }
 
-/* ==================== RIGHT PANE: USER PROFILE, PLACES, SYSTEM & POWER ==================== */
+/* ==================== RIGHT PANE: USER, PLACES, SYSTEM & POWER ==================== */
 static void on_sm_user_clicked(GtkWidget *b, gpointer data) {
     (void)b;
     HikmahShell *sh = (HikmahShell *)data;
@@ -770,9 +788,10 @@ void hikmah_startmenu_init(HikmahShell *sh) {
 
     sh->menu_win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(sh->menu_win, "hikmah-start-menu");
+    gtk_widget_set_can_focus(sh->menu_win, TRUE);
     gtk_window_set_decorated(GTK_WINDOW(sh->menu_win), FALSE);
     gtk_window_set_type_hint(GTK_WINDOW(sh->menu_win), GDK_WINDOW_TYPE_HINT_POPUP_MENU);
-    gtk_window_set_gravity(GTK_WINDOW(sh->menu_win), GDK_GRAVITY_SOUTH_WEST);
+    gtk_window_set_gravity(GTK_WINDOW(sh->menu_win), GDK_GRAVITY_NORTH_WEST);
     gtk_window_set_skip_taskbar_hint(GTK_WINDOW(sh->menu_win), TRUE);
     gtk_window_set_skip_pager_hint(GTK_WINDOW(sh->menu_win), TRUE);
     gtk_window_set_keep_above(GTK_WINDOW(sh->menu_win), TRUE);
@@ -781,22 +800,23 @@ void hikmah_startmenu_init(HikmahShell *sh) {
 
     g_signal_connect(sh->menu_win, "focus-out-event", G_CALLBACK(on_sm_focus_out), sh);
     g_signal_connect(sh->menu_win, "key-press-event", G_CALLBACK(on_sm_key_press), sh);
+    g_signal_connect(sh->menu_win, "size-allocate",   G_CALLBACK(on_sm_size_allocate), sh);
 
     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_container_set_border_width(GTK_CONTAINER(outer), 8);
+    gtk_container_set_border_width(GTK_CONTAINER(outer), 7);
     gtk_container_add(GTK_CONTAINER(sh->menu_win), outer);
 
-    /* ---- LEFT PANE: Recent+Pinned / All A-Z / Search ---- */
+    /* ---- LEFT PANE ---- */
     GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_name(left, "sm-left-pane");
-    gtk_widget_set_size_request(left, 252, -1);
+    gtk_widget_set_size_request(left, 248, -1);
     gtk_box_pack_start(GTK_BOX(outer), left, TRUE, TRUE, 0);
 
     sh->sm_scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sh->sm_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     sh->sm_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
     gtk_container_add(GTK_CONTAINER(sh->sm_scroll), sh->sm_list_box);
-    gtk_box_pack_start(GTK_BOX(left), sh->sm_scroll, TRUE, TRUE, 4);
+    gtk_box_pack_start(GTK_BOX(left), sh->sm_scroll, TRUE, TRUE, 3);
 
     sh->sm_all_btn = gtk_button_new();
     gtk_button_set_relief(GTK_BUTTON(sh->sm_all_btn), GTK_RELIEF_NONE);
@@ -821,17 +841,16 @@ void hikmah_startmenu_init(HikmahShell *sh) {
     gtk_box_pack_start(GTK_BOX(srch_wrap), sh->sm_search_entry, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(left), srch_wrap, FALSE, FALSE, 0);
 
-    /* ---- RIGHT PANE: Left-Avatar User Card + Folders + System + Aligned Shut down ---- */
-    GtkWidget *right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+    /* ---- RIGHT PANE (Compact & Crisp, Fits Cleanly Above Taskbar) ---- */
+    GtkWidget *right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_size_request(right, 166, -1);
     gtk_box_pack_end(GTK_BOX(outer), right, FALSE, FALSE, 0);
 
-    /* User Card: Avatar on LEFT, Name & Info on RIGHT (clickable Profile) */
     GtkWidget *ubtn = gtk_button_new();
     gtk_button_set_relief(GTK_BUTTON(ubtn), GTK_RELIEF_NONE);
     gtk_widget_set_can_focus(ubtn, FALSE);
     gtk_style_context_add_class(gtk_widget_get_style_context(ubtn), "sm-user-btn");
-    GtkWidget *ucard = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
+    GtkWidget *ucard = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     char init_c[2] = { (char)toupper((unsigned char)sh->user_name[0]), 0 };
     GtkWidget *av = gtk_label_new(init_c);
     gtk_widget_set_name(av, "sm-user-avatar");
@@ -849,10 +868,10 @@ void hikmah_startmenu_init(HikmahShell *sh) {
     gtk_box_pack_start(GTK_BOX(ucard), ucol, TRUE, TRUE, 0);
     gtk_container_add(GTK_CONTAINER(ubtn), ucard);
     g_signal_connect(ubtn, "clicked", G_CALLBACK(on_sm_user_clicked), sh);
-    gtk_box_pack_start(GTK_BOX(right), ubtn, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(right), ubtn, FALSE, FALSE, 1);
 
     GtkWidget *sep0 = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
-    gtk_style_context_add_class(gtk_widget_get_style_context(sep0), "sm-sep");
+    gtk_style_context_add_class(gtk_widget_get_style_context(sep0), "sm-right-sep");
     gtk_box_pack_start(GTK_BOX(right), sep0, FALSE, FALSE, 2);
 
     char p_doc[600], p_pic[600], p_mus[600], p_dl[600], p_vid[600];
@@ -869,8 +888,8 @@ void hikmah_startmenu_init(HikmahShell *sh) {
     gtk_box_pack_start(GTK_BOX(right), make_place_btn(sh, "Videos",    p_vid, NULL), FALSE, FALSE, 0);
 
     GtkWidget *sep1 = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
-    gtk_style_context_add_class(gtk_widget_get_style_context(sep1), "sm-sep");
-    gtk_box_pack_start(GTK_BOX(right), sep1, FALSE, FALSE, 3);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sep1), "sm-right-sep");
+    gtk_box_pack_start(GTK_BOX(right), sep1, FALSE, FALSE, 2);
 
     gtk_box_pack_start(GTK_BOX(right), make_place_btn(sh, "File Manager", NULL, "/usr/bin/thunar"), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(right), make_place_btn(sh, "Recycle Bin",  NULL, "/usr/bin/thunar trash:///"), FALSE, FALSE, 0);
@@ -892,15 +911,13 @@ void hikmah_startmenu_init(HikmahShell *sh) {
     GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_pack_start(GTK_BOX(right), spacer, TRUE, TRUE, 0);
 
-    /* Perfectly aligned bottom Shut down | ▸ split button */
     GtkWidget *sd_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_widget_set_size_request(sd_box, -1, 30);
     GtkWidget *sd_main = gtk_button_new_with_label("Shut down");
     GtkWidget *sd_arr  = gtk_button_new_with_label("▸");
     gtk_widget_set_can_focus(sd_main, FALSE);
     gtk_widget_set_can_focus(sd_arr, FALSE);
     gtk_widget_set_hexpand(sd_main, TRUE);
-    gtk_widget_set_size_request(sd_arr, 26, 30);
+    gtk_widget_set_size_request(sd_arr, 26, 28);
     gtk_style_context_add_class(gtk_widget_get_style_context(sd_main), "sd-main");
     gtk_style_context_add_class(gtk_widget_get_style_context(sd_arr),  "sd-arrow");
     g_object_set_data(G_OBJECT(sd_main), "pwr-act", (gpointer)"poweroff");
@@ -927,20 +944,22 @@ void hikmah_startmenu_toggle(HikmahShell *sh) {
     gtk_entry_set_text(GTK_ENTRY(sh->sm_search_entry), "");
     render_sm_view(sh);
 
-    int mw = 442;
-    int mh = 510;
-    if (mh > sh->mon_h - sh->bar_h - 8) mh = sh->mon_h - sh->bar_h - 8;
+    int bh = hikmah_effective_bar_h(sh);
+    int mw = 436;
+    int mh = 474;
+    if (mh > sh->mon_h - bh - 12) mh = sh->mon_h - bh - 12;
 
-    sh->sm_target_x = sh->mon_x;
-    sh->sm_target_y = sh->mon_y + sh->mon_h - sh->bar_h - mh;
-
+    sh->sm_last_placed_w = 0;
+    sh->sm_last_placed_h = 0;
     gtk_widget_set_size_request(sh->menu_win, mw, mh);
     gtk_window_resize(GTK_WINDOW(sh->menu_win), mw, mh);
-    gtk_window_move(GTK_WINDOW(sh->menu_win), sh->sm_target_x, sh->sm_target_y);
+    place_start_menu_flush(sh, mh);
     gtk_widget_show_all(sh->menu_win);
-    gtk_window_move(GTK_WINDOW(sh->menu_win), sh->sm_target_x, sh->sm_target_y);
-    g_idle_add(sm_reposition_idle, sh);
+    g_idle_add(sm_post_show_place_idle, sh);
     gtk_window_present(GTK_WINDOW(sh->menu_win));
-    gtk_widget_grab_focus(sh->sm_search_entry);
+
+    /* Focus menu window (NOT entry) so placeholder text stays 100% visible & calm;
+       typing any character auto-forwards straight into search! */
+    gtk_widget_grab_focus(sh->menu_win);
     gtk_style_context_add_class(gtk_widget_get_style_context(sh->start_btn), "active");
 }
