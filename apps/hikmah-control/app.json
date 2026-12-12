@@ -1,0 +1,12 @@
+{
+  "id": "hikmah-control",
+  "name": "Hikmah Control Center",
+  "version": "2.0.0",
+  "category": "System",
+  "arch": "amd64",
+  "description": "GNOME Adwaita-styled native Settings & Control Center for Hikmah OS 2.0",
+  "package": "pool/hikmah-control_2.0.0_amd64.hik",
+  "icon": "",
+  "size_bytes": 14004,
+  "sha256": "147ca8598a889c0765f8a886fa69782fa1b7af469335d3dfc5618a1feb02a3fa"
+}
