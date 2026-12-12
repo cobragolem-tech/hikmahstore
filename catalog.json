@@ -19,14 +19,14 @@
     {
       "id": "hikmah-taskbar",
       "name": "Hikmah Taskbar",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "category": "System",
       "arch": "amd64",
-      "description": "Phase 4 Final: Compact Docklike Taskbar with Overflow Popup and Mouse-Free Windows 7 Start Menu",
-      "package": "pool/hikmah-taskbar_2.4.0_amd64.hik",
+      "description": "Docklike Taskbar with GNOME Adwaita Notification Center and Responsive 1x1-to-5x5 Status Tray",
+      "package": "pool/hikmah-taskbar_2.5.0_amd64.hik",
       "icon": "apps/hikmah-taskbar/icon.png",
-      "size_bytes": 43532,
-      "sha256": "c841c1a5ae36cea6f853f4b2b23585d5c97da64e6bf47adacf52aab7914f995d"
+      "size_bytes": 46924,
+      "sha256": "e83fa83744234bf0bd58dd1ce4a64133e75c1ac7da4f672cb342543fadbea897"
     },
     {
       "id": "markaz",

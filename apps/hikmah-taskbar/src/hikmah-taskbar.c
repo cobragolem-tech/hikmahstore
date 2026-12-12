@@ -16,6 +16,8 @@
 static void hide_preview_popup(HikmahShell *sh);
 static void hide_calendar_flyout(HikmahShell *sh);
 static void hide_overflow_popup(HikmahShell *sh);
+static void hide_tray_popup(HikmahShell *sh);
+static void populate_tray_grid(HikmahShell *sh);
 static void populate_overflow_popup(HikmahShell *sh);
 static void rebuild_notif_list_ui(HikmahShell *sh);
 static void hikmah_rebuild_dock_now(HikmahShell *sh);
@@ -68,6 +70,11 @@ static void load_config(HikmahShell *sh) {
     sh->locked = false;
     sh->enable_hover_peek = true;
     sh->dnd_enabled = false;
+    sh->tray_show_net = true;
+    sh->tray_show_vol = false;
+    sh->tray_show_pwr = false;
+    sh->tray_show_settings = false;
+    sh->tray_show_markaz = false;
 
     char path[640];
     snprintf(path, sizeof(path), "%s/.config/hikmah/taskbar.conf", sh->home_dir);
@@ -88,6 +95,16 @@ static void load_config(HikmahShell *sh) {
             sh->enable_hover_peek = (atoi(line + 11) != 0);
         } else if (strncmp(line, "DND=", 4) == 0) {
             sh->dnd_enabled = (atoi(line + 4) != 0);
+        } else if (strncmp(line, "TRAY_NET=", 9) == 0) {
+            sh->tray_show_net = (atoi(line + 9) != 0);
+        } else if (strncmp(line, "TRAY_VOL=", 9) == 0) {
+            sh->tray_show_vol = (atoi(line + 9) != 0);
+        } else if (strncmp(line, "TRAY_PWR=", 9) == 0) {
+            sh->tray_show_pwr = (atoi(line + 9) != 0);
+        } else if (strncmp(line, "TRAY_SET=", 9) == 0) {
+            sh->tray_show_settings = (atoi(line + 9) != 0);
+        } else if (strncmp(line, "TRAY_MRK=", 9) == 0) {
+            sh->tray_show_markaz = (atoi(line + 9) != 0);
         }
     }
     fclose(f);
@@ -105,6 +122,11 @@ void hikmah_save_config(HikmahShell *sh) {
     fprintf(f, "LOCKED=%d\n", sh->locked ? 1 : 0);
     fprintf(f, "HOVER_PEEK=%d\n", sh->enable_hover_peek ? 1 : 0);
     fprintf(f, "DND=%d\n", sh->dnd_enabled ? 1 : 0);
+    fprintf(f, "TRAY_NET=%d\n", sh->tray_show_net ? 1 : 0);
+    fprintf(f, "TRAY_VOL=%d\n", sh->tray_show_vol ? 1 : 0);
+    fprintf(f, "TRAY_PWR=%d\n", sh->tray_show_pwr ? 1 : 0);
+    fprintf(f, "TRAY_SET=%d\n", sh->tray_show_settings ? 1 : 0);
+    fprintf(f, "TRAY_MRK=%d\n", sh->tray_show_markaz ? 1 : 0);
     fclose(f);
 }
 
@@ -215,6 +237,25 @@ static GdkFilterReturn on_x11_root_event(GdkXEvent *xevent, GdkEvent *event, gpo
         if ((sh->super_l_kc && kc == sh->super_l_kc) ||
             (sh->super_r_kc && kc == sh->super_r_kc)) {
             hikmah_startmenu_toggle(sh);
+            return GDK_FILTER_REMOVE;
+        }
+    } else if (xev->type == ClientMessage && sh->atom_tray_opcode &&
+               xev->xclient.message_type == sh->atom_tray_opcode) {
+        /* SYSTEM_TRAY_REQUEST_DOCK = 0 */
+        if (xev->xclient.data.l[1] == 0) {
+            Window icon_win = (Window)xev->xclient.data.l[2];
+            if (icon_win != 0) {
+                bool exists = false;
+                for (int i = 0; i < sh->xtray_count; i++) {
+                    if (sh->xtray_clients[i] == icon_win) { exists = true; break; }
+                }
+                if (!exists && sh->xtray_count < 25) {
+                    sh->xtray_clients[sh->xtray_count++] = icon_win;
+                    if (sh->tray_popup_win && gtk_widget_get_visible(sh->tray_popup_win)) {
+                        populate_tray_grid(sh);
+                    }
+                }
+            }
             return GDK_FILTER_REMOVE;
         }
     }
@@ -329,13 +370,22 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
     int start_w = sh->bar_h + 2;
     int dock_w  = sh->icon_px + 10;
 
+    /* Authentic GNOME Adwaita colors for Notification Center & Status Tray Popovers */
+    const char *gn_bg    = dk ? "#242424" : "#fafafa";
+    const char *gn_card  = dk ? "#323232" : "#ffffff";
+    const char *gn_pill  = dk ? "#3c3c3c" : "#e8e8e8";
+    const char *gn_phov  = dk ? "#4a4a4a" : "#dadada";
+    const char *gn_bdr   = dk ? "rgba(255, 255, 255, 0.11)" : "rgba(0, 0, 0, 0.12)";
+    const char *gn_fg    = dk ? "#ffffff" : "#242424";
+    const char *gn_sub   = dk ? "#a8a8a8" : "#5e5e5e";
+
     gchar *css = g_strdup_printf(
         "#hikmah-taskbar, #hikmah-start-menu, #hikmah-cal-flyout, #hikmah-preview-popup, "
-        "#hikmah-overflow-popup, #hikmah-tb-settings, #hikmah-profile-win {\n"
+        "#hikmah-overflow-popup, #hikmah-tray-popup, #hikmah-tb-settings, #hikmah-profile-win {\n"
         "  background-image: none; text-shadow: none; -gtk-icon-shadow: none;\n"
         "}\n"
         "#hikmah-taskbar button, #hikmah-start-menu button, #hikmah-cal-flyout button, "
-        "#hikmah-preview-popup button, #hikmah-overflow-popup button, #hikmah-tb-settings button, #hikmah-profile-win button {\n"
+        "#hikmah-preview-popup button, #hikmah-overflow-popup button, #hikmah-tray-popup button, #hikmah-tb-settings button, #hikmah-profile-win button {\n"
         "  background-image: none; text-shadow: none; -gtk-icon-shadow: none; outline: none; min-height: 0;\n"
         "}\n"
         /* Taskbar */
@@ -426,16 +476,28 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         ".sd-arrow { padding: 0 6px; min-height: 28px; border-radius: 0; background-color: %s; "
         "  border: 1px solid %s; color: %s; font-size: 10px; box-shadow: none; }\n"
         ".sd-main:hover, .sd-arrow:hover { background-color: %s; border-color: %s; }\n"
-        /* Calendar + Notification Center */
-        "#hikmah-cal-flyout { background-color: %s; border: 1px solid %s; border-bottom: none; border-radius: 0; color: %s; }\n"
-        ".cal-big-time { font-size: 22px; font-weight: 700; color: %s; }\n"
-        ".cal-big-date { font-size: 11.5px; color: %s; }\n"
-        ".notif-pane { background-color: %s; border: 1px solid %s; padding: 8px; }\n"
-        ".notif-card { background-color: %s; border: 1px solid %s; padding: 6px 8px; margin-bottom: 5px; }\n"
-        ".notif-hdr { font-size: 12px; font-weight: 700; color: %s; }\n"
-        ".notif-body { font-size: 11px; color: %s; }\n"
-        "calendar { background-image: none; background-color: %s; color: %s; border: 1px solid %s; }\n"
-        "calendar:selected { background-color: %s; color: #ffffff; }\n"
+        /* GNOME Adwaita Notification Center + Calendar Popover (RGBA Rounded!) */
+        "#hikmah-cal-flyout, #hikmah-tray-popup { background-color: transparent; border: none; }\n"
+        "#gnome-cal-shell { background-color: %s; border: 1px solid %s; border-radius: 14px; padding: 14px; color: %s; }\n"
+        ".cal-weekday { font-size: 10.5px; font-weight: 700; color: %s; letter-spacing: 1px; }\n"
+        ".cal-big-time { font-size: 20px; font-weight: 800; color: %s; }\n"
+        ".cal-big-date { font-size: 13px; font-weight: 600; color: %s; margin-bottom: 6px; }\n"
+        ".gnome-vsep { background-color: %s; min-width: 1px; margin: 2px 4px; }\n"
+        ".notif-pane { background-color: transparent; border: none; padding: 0; }\n"
+        ".notif-card { background-color: %s; border: 1px solid %s; border-radius: 10px; padding: 9px 11px; margin-bottom: 7px; }\n"
+        ".notif-hdr { font-size: 12.5px; font-weight: 700; color: %s; }\n"
+        ".notif-body { font-size: 11.5px; color: %s; }\n"
+        ".gnome-pill-btn { padding: 4px 12px; border-radius: 999px; background-color: %s; border: 1px solid %s; color: %s; font-size: 11px; font-weight: 600; box-shadow: none; }\n"
+        ".gnome-pill-btn:hover { background-color: %s; }\n"
+        "#gnome-cal-shell calendar { background-image: none; background-color: %s; color: %s; border: 1px solid %s; border-radius: 10px; padding: 4px; }\n"
+        "#gnome-cal-shell calendar.header { background-color: transparent; border: none; color: %s; font-weight: 700; }\n"
+        "#gnome-cal-shell calendar:selected { background-color: #3584e4; color: #ffffff; border-radius: 999px; font-weight: 700; }\n"
+        /* Hidden Status Tray '<' Arrow + Responsive 1x1..5x5 GNOME Popup Box */
+        "#tray-arrow-btn { min-width: 24px; padding: 0 6px; margin: 0; border-radius: 0; background-color: transparent; border: none; color: %s; font-size: 13px; font-weight: 700; box-shadow: none; }\n"
+        "#tray-arrow-btn:hover, #tray-arrow-btn.active { background-color: %s; }\n"
+        "#gnome-tray-shell { background-color: %s; border: 1px solid %s; border-radius: 12px; padding: 8px; color: %s; }\n"
+        ".tray-tile { min-width: 42px; min-height: 42px; padding: 4px; margin: 0; border-radius: 10px; background-color: %s; border: 1px solid %s; color: %s; box-shadow: none; }\n"
+        ".tray-tile:hover { background-color: %s; border-color: #3584e4; }\n"
         /* Settings, Profile & Menus */
         "#hikmah-tb-settings, #hikmah-profile-win { background-color: %s; color: %s; }\n"
         "#hikmah-tb-settings checkbutton { color: %s; }\n"
@@ -492,13 +554,18 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         shell_btn_bg, shell_bdr, shell_fg,
         shell_btn_bg, shell_bdr, shell_muted,
         shell_btn_hv, accent,
-        /* calendar */
-        shell_bg, shell_bdr, shell_fg,
-        shell_fg, shell_muted,
-        pane_bg, bdr_sub,
-        surf_bg, bdr_sub,
-        fg_main, fg_sub,
-        pane_bg, fg_main, bdr_sub, accent,
+        /* GNOME calendar + notifications + status tray */
+        gn_bg, gn_bdr, gn_fg,
+        gn_sub, gn_fg, gn_fg,
+        gn_bdr,
+        gn_card, gn_bdr,
+        gn_fg, gn_sub,
+        gn_pill, gn_bdr, gn_fg, gn_phov,
+        gn_card, gn_fg, gn_bdr,
+        gn_fg,
+        shell_fg, shell_hov,
+        gn_bg, gn_bdr, gn_fg,
+        gn_card, gn_bdr, gn_fg, gn_phov,
         /* settings */
         surf_bg, fg_main, fg_main, fg_main,
         btn_bg, bdr_str, fg_main,
@@ -719,6 +786,7 @@ void hikmah_hide_popups_except(HikmahShell *sh, const char *keep) {
     if (!keep || strcmp(keep, "cal") != 0)      hide_calendar_flyout(sh);
     if (!keep || strcmp(keep, "prev") != 0)     hide_preview_popup(sh);
     if (!keep || strcmp(keep, "overflow") != 0) hide_overflow_popup(sh);
+    if (!keep || strcmp(keep, "tray") != 0)     hide_tray_popup(sh);
 }
 
 /* ==================== REAL LIVE WINDOW PIXEL CAPTURE (XImage -> RGB Pixbuf) ==================== */
@@ -1905,8 +1973,8 @@ void hikmah_schedule_rebuild_dock(HikmahShell *sh) {
 /* ==================== FLUSH CALENDAR + NOTIFICATION CENTER ==================== */
 static void place_cal_flush(HikmahShell *sh, int aw, int ah) {
     int bh = hikmah_effective_bar_h(sh);
-    int cx = sh->mon_x + sh->mon_w - aw;
-    int cy = sh->mon_y + sh->mon_h - bh - ah;
+    int cx = sh->mon_x + sh->mon_w - aw - 6;
+    int cy = sh->mon_y + sh->mon_h - bh - ah - 6;
     if (cx < sh->mon_x) cx = sh->mon_x;
     if (cy < sh->mon_y) cy = sh->mon_y;
     gtk_window_move(GTK_WINDOW(sh->cal_win), cx, cy);
@@ -2132,6 +2200,7 @@ static void hide_calendar_flyout(HikmahShell *sh) {
 static gboolean cal_focus_hide_cb(gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     sh->cal_focus_hide_timer = 0;
+    if ((g_get_monotonic_time() - sh->cal_opened_us) < 260000) return G_SOURCE_REMOVE;
     if (sh->cal_win && gtk_widget_get_visible(sh->cal_win) &&
         !gtk_window_is_active(GTK_WINDOW(sh->cal_win)) &&
         !gtk_window_has_toplevel_focus(GTK_WINDOW(sh->cal_win))) {
@@ -2163,8 +2232,9 @@ static void on_clock_clicked(GtkWidget *btn, gpointer data) {
     hikmah_hide_popups_except(sh, "cal");
     rebuild_notif_list_ui(sh);
 
-    int cw = 520, ch = 296;
-    if (cw > sh->mon_w - 8) cw = sh->mon_w - 8;
+    int cw = 566, ch = 324;
+    if (cw > sh->mon_w - 12) cw = sh->mon_w - 12;
+    sh->cal_opened_us = g_get_monotonic_time();
     sh->cal_last_placed_w = 0;
     sh->cal_last_placed_h = 0;
 
@@ -2173,7 +2243,7 @@ static void on_clock_clicked(GtkWidget *btn, gpointer data) {
     place_cal_flush(sh, cw, ch);
     gtk_widget_show_all(sh->cal_win);
     g_idle_add(cal_post_show_place_idle, sh);
-    gtk_window_present_with_time(GTK_WINDOW(sh->cal_win), gtk_get_current_event_time());
+    gtk_window_present_with_time(GTK_WINDOW(sh->cal_win), GDK_CURRENT_TIME);
 }
 
 static gboolean update_clock_cb(gpointer data) {
@@ -2182,18 +2252,21 @@ static gboolean update_clock_cb(gpointer data) {
     struct tm *tm = localtime(&now);
     if (!tm) return G_SOURCE_CONTINUE;
 
-    char tbuf[32], dbuf[32], big_t[32], big_d[64];
+    char tbuf[32], dbuf[32], big_t[32], big_d[64], wday[32];
     strftime(tbuf, sizeof(tbuf), "%I:%M %p", tm);
     if (tbuf[0] == '0') memmove(tbuf, tbuf + 1, strlen(tbuf));
     strftime(dbuf, sizeof(dbuf), "%d-%m-%Y", tm);
     strftime(big_t, sizeof(big_t), "%I:%M:%S %p", tm);
     if (big_t[0] == '0') memmove(big_t, big_t + 1, strlen(big_t));
-    strftime(big_d, sizeof(big_d), "%A, %d %B %Y", tm);
+    strftime(big_d, sizeof(big_d), "%B %d %Y", tm);
+    strftime(wday, sizeof(wday), "%A", tm);
+    for (char *p = wday; *p; p++) *p = (char)toupper((unsigned char)*p);
 
     gtk_label_set_text(GTK_LABEL(sh->clk_time_lbl), tbuf);
     gtk_label_set_text(GTK_LABEL(sh->clk_date_lbl), dbuf);
-    if (sh->cal_big_time) gtk_label_set_text(GTK_LABEL(sh->cal_big_time), big_t);
-    if (sh->cal_big_date) gtk_label_set_text(GTK_LABEL(sh->cal_big_date), big_d);
+    if (sh->cal_weekday_lbl) gtk_label_set_text(GTK_LABEL(sh->cal_weekday_lbl), wday);
+    if (sh->cal_big_time)    gtk_label_set_text(GTK_LABEL(sh->cal_big_time), big_t);
+    if (sh->cal_big_date)    gtk_label_set_text(GTK_LABEL(sh->cal_big_date), big_d);
     return G_SOURCE_CONTINUE;
 }
 
@@ -2438,8 +2511,8 @@ void hikmah_open_taskbar_settings(HikmahShell *sh) {
 
 /* ==================== EMPTY TASKBAR RIGHT-CLICK MENU ==================== */
 static void on_tb_ctx_settings(GtkWidget *m, gpointer data) {
-    (void)m;
-    hikmah_open_taskbar_settings((HikmahShell *)data);
+    (void)m; (void)data;
+    hikmah_spawn_detached("/usr/bin/hikmah-control taskbar");
 }
 
 static void on_tb_ctx_lock(GtkWidget *m, gpointer data) {
@@ -2543,6 +2616,11 @@ static gboolean on_sigusr1(gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     load_config(sh);
     hikmah_apply_theme_css(sh);
+    if (sh->dnd_switch) gtk_switch_set_active(GTK_SWITCH(sh->dnd_switch), sh->dnd_enabled);
+    update_notif_badge(sh);
+    if (sh->tray_popup_win && gtk_widget_get_visible(sh->tray_popup_win)) {
+        populate_tray_grid(sh);
+    }
     return G_SOURCE_CONTINUE;
 }
 
@@ -2567,9 +2645,33 @@ static void build_preview_popup(HikmahShell *sh) {
     gtk_container_add(GTK_CONTAINER(sh->preview_win), sh->preview_box);
 }
 
+static void apply_rgba_visual(GtkWidget *win) {
+    GdkScreen *scr = gdk_screen_get_default();
+    GdkVisual *vis = scr ? gdk_screen_get_rgba_visual(scr) : NULL;
+    if (vis) {
+        gtk_widget_set_visual(win, vis);
+        gtk_widget_set_app_paintable(win, TRUE);
+    }
+}
+
+static void on_cal_notify_is_active(GObject *obj, GParamSpec *pspec, gpointer data) {
+    (void)obj; (void)pspec;
+    HikmahShell *sh = (HikmahShell *)data;
+    if (!gtk_widget_get_visible(sh->cal_win)) return;
+    if (!gtk_window_is_active(GTK_WINDOW(sh->cal_win))) {
+        if (sh->cal_focus_hide_timer) g_source_remove(sh->cal_focus_hide_timer);
+        sh->cal_focus_hide_timer = g_timeout_add(110, cal_focus_hide_cb, sh);
+    } else if (sh->cal_focus_hide_timer) {
+        g_source_remove(sh->cal_focus_hide_timer);
+        sh->cal_focus_hide_timer = 0;
+    }
+}
+
 static void build_calendar_flyout(HikmahShell *sh) {
+    (void)on_cal_focus_out;
     sh->cal_win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(sh->cal_win, "hikmah-cal-flyout");
+    apply_rgba_visual(sh->cal_win);
     gtk_window_set_decorated(GTK_WINDOW(sh->cal_win), FALSE);
     gtk_window_set_type_hint(GTK_WINDOW(sh->cal_win), GDK_WINDOW_TYPE_HINT_NORMAL);
     gtk_window_set_gravity(GTK_WINDOW(sh->cal_win), GDK_GRAVITY_NORTH_WEST);
@@ -2578,24 +2680,26 @@ static void build_calendar_flyout(HikmahShell *sh) {
     gtk_window_set_keep_above(GTK_WINDOW(sh->cal_win), TRUE);
     gtk_window_set_resizable(GTK_WINDOW(sh->cal_win), FALSE);
     gtk_window_stick(GTK_WINDOW(sh->cal_win));
-    g_signal_connect(sh->cal_win, "focus-out-event", G_CALLBACK(on_cal_focus_out), sh);
-    g_signal_connect(sh->cal_win, "key-press-event", G_CALLBACK(on_cal_key), sh);
-    g_signal_connect(sh->cal_win, "size-allocate",   G_CALLBACK(on_cal_size_allocate), sh);
+    g_signal_connect(sh->cal_win, "notify::is-active", G_CALLBACK(on_cal_notify_is_active), sh);
+    g_signal_connect(sh->cal_win, "key-press-event",   G_CALLBACK(on_cal_key), sh);
+    g_signal_connect(sh->cal_win, "size-allocate",     G_CALLBACK(on_cal_size_allocate), sh);
 
-    GtkWidget *split = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_container_set_border_width(GTK_CONTAINER(split), 10);
-    gtk_container_add(GTK_CONTAINER(sh->cal_win), split);
+    /* Rounded GNOME Adwaita shell container */
+    GtkWidget *shell = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_set_name(shell, "gnome-cal-shell");
+    gtk_container_add(GTK_CONTAINER(sh->cal_win), shell);
 
-    GtkWidget *nleft = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_size_request(nleft, 236, -1);
+    /* Left Column: GNOME Notification List + Do Not Disturb */
+    GtkWidget *nleft = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_size_request(nleft, 250, -1);
     gtk_style_context_add_class(gtk_widget_get_style_context(nleft), "notif-pane");
 
     GtkWidget *nhdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     GtkWidget *ntitle = gtk_label_new("Notifications");
     gtk_label_set_xalign(GTK_LABEL(ntitle), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(ntitle), "notif-hdr");
-    GtkWidget *clr_btn = gtk_button_new_with_label("Clear All");
-    gtk_style_context_add_class(gtk_widget_get_style_context(clr_btn), "set-btn");
+    GtkWidget *clr_btn = gtk_button_new_with_label("Clear");
+    gtk_style_context_add_class(gtk_widget_get_style_context(clr_btn), "gnome-pill-btn");
     gtk_widget_set_can_focus(clr_btn, FALSE);
     g_signal_connect(clr_btn, "clicked", G_CALLBACK(on_notif_clear_all), sh);
     gtk_box_pack_start(GTK_BOX(nhdr), ntitle, TRUE, TRUE, 0);
@@ -2608,7 +2712,7 @@ static void build_calendar_flyout(HikmahShell *sh) {
     gtk_container_add(GTK_CONTAINER(nscroll), sh->notif_list_box);
     gtk_box_pack_start(GTK_BOX(nleft), nscroll, TRUE, TRUE, 0);
 
-    GtkWidget *dnd_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *dnd_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *dnd_lbl = gtk_label_new("Do Not Disturb");
     gtk_label_set_xalign(GTK_LABEL(dnd_lbl), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(dnd_lbl), "notif-body");
@@ -2617,25 +2721,350 @@ static void build_calendar_flyout(HikmahShell *sh) {
     g_signal_connect(sh->dnd_switch, "state-set", G_CALLBACK(on_dnd_state_set), sh);
     gtk_box_pack_start(GTK_BOX(dnd_row), dnd_lbl, TRUE, TRUE, 0);
     gtk_box_pack_end(GTK_BOX(dnd_row), sh->dnd_switch, FALSE, FALSE, 0);
-    gtk_box_pack_end(GTK_BOX(nleft), dnd_row, FALSE, FALSE, 2);
+    gtk_box_pack_end(GTK_BOX(nleft), dnd_row, FALSE, FALSE, 0);
 
-    gtk_box_pack_start(GTK_BOX(split), nleft, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(shell), nleft, TRUE, TRUE, 0);
 
-    GtkWidget *cright = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    sh->cal_big_time = gtk_label_new("12:00:00 PM");
-    gtk_label_set_xalign(GTK_LABEL(sh->cal_big_time), 0.0f);
-    gtk_style_context_add_class(gtk_widget_get_style_context(sh->cal_big_time), "cal-big-time");
+    GtkWidget *vsep = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
+    gtk_style_context_add_class(gtk_widget_get_style_context(vsep), "gnome-vsep");
+    gtk_box_pack_start(GTK_BOX(shell), vsep, FALSE, FALSE, 0);
 
-    sh->cal_big_date = gtk_label_new("Saturday, 12 December 2026");
+    /* Right Column: GNOME Date Header + Live Clock + Calendar */
+    GtkWidget *cright = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+    sh->cal_weekday_lbl = gtk_label_new("SATURDAY");
+    gtk_label_set_xalign(GTK_LABEL(sh->cal_weekday_lbl), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->cal_weekday_lbl), "cal-weekday");
+
+    sh->cal_big_date = gtk_label_new("December 12 2026");
     gtk_label_set_xalign(GTK_LABEL(sh->cal_big_date), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(sh->cal_big_date), "cal-big-date");
 
+    sh->cal_big_time = gtk_label_new("1:15 PM");
+    gtk_label_set_xalign(GTK_LABEL(sh->cal_big_time), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->cal_big_time), "cal-big-time");
+
     GtkWidget *cal = gtk_calendar_new();
-    gtk_box_pack_start(GTK_BOX(cright), sh->cal_big_time, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(cright), sh->cal_big_date, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(cright), sh->cal_weekday_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(cright), sh->cal_big_date,    FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(cright), sh->cal_big_time,    FALSE, FALSE, 2);
     gtk_box_pack_start(GTK_BOX(cright), cal, TRUE, TRUE, 0);
 
-    gtk_box_pack_end(GTK_BOX(split), cright, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(shell), cright, FALSE, FALSE, 0);
+}
+
+/* ==================== HIDDEN STATUS TRAY (< ARROW -> 1x1..5x5 GNOME BOX) ==================== */
+static void place_tray_popup_flush(HikmahShell *sh, int aw, int ah) {
+    int bh = hikmah_effective_bar_h(sh);
+    int tx = sh->mon_x + sh->mon_w - aw - 8;
+    if (sh->tray_arrow_btn && gtk_widget_get_window(sh->tray_arrow_btn)) {
+        GdkRectangle alloc;
+        int wx = 0, wy = 0;
+        gtk_widget_get_allocation(sh->tray_arrow_btn, &alloc);
+        gdk_window_get_origin(gtk_widget_get_window(sh->tray_arrow_btn), &wx, &wy);
+        tx = wx + alloc.x + (alloc.width / 2) - (aw / 2);
+    }
+    if (tx < sh->mon_x + 4) tx = sh->mon_x + 4;
+    if (tx + aw > sh->mon_x + sh->mon_w - 6) tx = sh->mon_x + sh->mon_w - aw - 6;
+    int ty = sh->mon_y + sh->mon_h - bh - ah - 6;
+    if (ty < sh->mon_y + 4) ty = sh->mon_y + 4;
+    gtk_window_move(GTK_WINDOW(sh->tray_popup_win), tx, ty);
+}
+
+static void on_tray_size_allocate(GtkWidget *w, GdkRectangle *alloc, gpointer data) {
+    (void)w;
+    HikmahShell *sh = (HikmahShell *)data;
+    if (!gtk_widget_get_visible(sh->tray_popup_win)) return;
+    if (alloc->width != sh->tray_last_w || alloc->height != sh->tray_last_h) {
+        sh->tray_last_w = alloc->width;
+        sh->tray_last_h = alloc->height;
+        place_tray_popup_flush(sh, alloc->width, alloc->height);
+    }
+}
+
+static gboolean tray_post_show_idle(gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    if (sh->tray_popup_win && gtk_widget_get_visible(sh->tray_popup_win)) {
+        int aw = 0, ah = 0;
+        gtk_window_get_size(GTK_WINDOW(sh->tray_popup_win), &aw, &ah);
+        if (aw > 0 && ah > 0) place_tray_popup_flush(sh, aw, ah);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void hide_tray_popup(HikmahShell *sh) {
+    if (sh->tray_focus_hide_timer) {
+        g_source_remove(sh->tray_focus_hide_timer);
+        sh->tray_focus_hide_timer = 0;
+    }
+    sh->tray_last_w = 0;
+    sh->tray_last_h = 0;
+    if (sh->tray_popup_win && gtk_widget_get_visible(sh->tray_popup_win)) {
+        gtk_widget_hide(sh->tray_popup_win);
+        sh->last_tray_close_us = g_get_monotonic_time();
+    }
+    if (sh->tray_arrow_btn) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(sh->tray_arrow_btn), "active");
+    }
+}
+
+static gboolean tray_check_inactive_cb(gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    sh->tray_focus_hide_timer = 0;
+    if (!sh->tray_popup_win || !gtk_widget_get_visible(sh->tray_popup_win)) return G_SOURCE_REMOVE;
+    if ((g_get_monotonic_time() - sh->tray_opened_us) < 260000) return G_SOURCE_REMOVE;
+    if (!gtk_window_is_active(GTK_WINDOW(sh->tray_popup_win)) &&
+        !gtk_window_has_toplevel_focus(GTK_WINDOW(sh->tray_popup_win))) {
+        hide_tray_popup(sh);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void on_tray_notify_is_active(GObject *obj, GParamSpec *pspec, gpointer data) {
+    (void)obj; (void)pspec;
+    HikmahShell *sh = (HikmahShell *)data;
+    if (!gtk_widget_get_visible(sh->tray_popup_win)) return;
+    if (!gtk_window_is_active(GTK_WINDOW(sh->tray_popup_win))) {
+        if (sh->tray_focus_hide_timer) g_source_remove(sh->tray_focus_hide_timer);
+        sh->tray_focus_hide_timer = g_timeout_add(110, tray_check_inactive_cb, sh);
+    } else if (sh->tray_focus_hide_timer) {
+        g_source_remove(sh->tray_focus_hide_timer);
+        sh->tray_focus_hide_timer = 0;
+    }
+}
+
+static gboolean on_tray_key(GtkWidget *w, GdkEventKey *ev, gpointer data) {
+    (void)w;
+    if (ev->keyval == GDK_KEY_Escape) { hide_tray_popup((HikmahShell *)data); return TRUE; }
+    return FALSE;
+}
+
+static void on_tray_tile_cmd(GtkWidget *b, gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    const char *cmd = (const char *)g_object_get_data(G_OBJECT(b), "tile-cmd");
+    hide_tray_popup(sh);
+    if (cmd && cmd[0]) hikmah_spawn_detached(cmd);
+}
+
+static bool is_net_connected(void) {
+    DIR *d = opendir("/sys/class/net");
+    if (!d) return false;
+    struct dirent *de;
+    bool up = false;
+    while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] == '.' || strcmp(de->d_name, "lo") == 0) continue;
+        char p[320], st[32] = "";
+        snprintf(p, sizeof(p), "/sys/class/net/%s/operstate", de->d_name);
+        FILE *f = fopen(p, "r");
+        if (f) {
+            if (fgets(st, sizeof(st), f) && strncmp(st, "up", 2) == 0) up = true;
+            fclose(f);
+        }
+        if (up) break;
+    }
+    closedir(d);
+    return up;
+}
+
+static GtkWidget *make_tray_tile(HikmahShell *sh, const char *icon_name, const char *tip, const char *cmd) {
+    GtkWidget *btn = gtk_button_new();
+    gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
+    gtk_widget_set_can_focus(btn, FALSE);
+    gtk_widget_set_tooltip_text(btn, tip);
+    gtk_style_context_add_class(gtk_widget_get_style_context(btn), "tray-tile");
+    gtk_button_set_image(GTK_BUTTON(btn), hikmah_make_icon(icon_name, 20));
+    g_object_set_data_full(G_OBJECT(btn), "tile-cmd", g_strdup(cmd), g_free);
+    g_signal_connect(btn, "clicked", G_CALLBACK(on_tray_tile_cmd), sh);
+    return btn;
+}
+
+static void on_xsocket_plug_removed(GtkWidget *sock, gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    Window xid = (Window)(uintptr_t)g_object_get_data(G_OBJECT(sock), "xtray-win");
+    for (int i = 0; i < sh->xtray_count; i++) {
+        if (sh->xtray_clients[i] == xid) {
+            for (int j = i; j + 1 < sh->xtray_count; j++) sh->xtray_clients[j] = sh->xtray_clients[j + 1];
+            sh->xtray_count--;
+            break;
+        }
+    }
+    if (sh->tray_popup_win && gtk_widget_get_visible(sh->tray_popup_win)) {
+        populate_tray_grid(sh);
+    }
+}
+
+static void populate_tray_grid(HikmahShell *sh) {
+    if (!sh->tray_grid) return;
+    GList *old = gtk_container_get_children(GTK_CONTAINER(sh->tray_grid));
+    for (GList *l = old; l != NULL; l = l->next) gtk_widget_destroy(GTK_WIDGET(l->data));
+    g_list_free(old);
+
+    GtkWidget *tiles[32];
+    int cnt = 0;
+
+    /* 1. Built-in Live Status Indicators (respecting Control Center toggles) */
+    if (sh->tray_show_net && cnt < 32) {
+        bool up = is_net_connected();
+        tiles[cnt++] = make_tray_tile(sh,
+            up ? "network-wired-symbolic" : "network-offline-symbolic",
+            up ? "Network: Connected (Click for Settings)" : "Network: Offline (Click for Settings)",
+            "/usr/bin/hikmah-control network");
+    }
+    if ((sh->tray_show_vol || access("/proc/asound/card0", R_OK) == 0) && cnt < 32) {
+        tiles[cnt++] = make_tray_tile(sh, "audio-volume-high-symbolic",
+            "Audio & Sound", "/usr/bin/hikmah-control");
+    }
+    if ((sh->tray_show_pwr || access("/sys/class/power_supply/BAT0", R_OK) == 0) && cnt < 32) {
+        tiles[cnt++] = make_tray_tile(sh, "system-shutdown-symbolic",
+            "Power & System", "/usr/bin/hikmah-control about");
+    }
+    if (sh->tray_show_settings && cnt < 32) {
+        tiles[cnt++] = make_tray_tile(sh, "preferences-system-symbolic",
+            "Hikmah Control Center", "/usr/bin/hikmah-control");
+    }
+    if (sh->tray_show_markaz && cnt < 32) {
+        tiles[cnt++] = make_tray_tile(sh, "markaz",
+            "Markaz Terminal", "/usr/bin/markaz");
+    }
+
+    /* 2. Real X11 System Tray Embedded Clients (_NET_SYSTEM_TRAY_S0) */
+    for (int i = 0; i < sh->xtray_count && cnt < 32; i++) {
+        GtkWidget *sock = gtk_socket_new();
+        gtk_widget_set_size_request(sock, 24, 24);
+        gtk_widget_set_halign(sock, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(sock, GTK_ALIGN_CENTER);
+        g_object_set_data(G_OBJECT(sock), "xtray-win", (gpointer)(uintptr_t)sh->xtray_clients[i]);
+        g_signal_connect(sock, "plug-removed", G_CALLBACK(on_xsocket_plug_removed), sh);
+
+        GtkWidget *wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_style_context_add_class(gtk_widget_get_style_context(wrap), "tray-tile");
+        gtk_box_pack_start(GTK_BOX(wrap), sock, TRUE, TRUE, 0);
+        tiles[cnt++] = wrap;
+    }
+
+    /* Fallback if user disabled every single indicator -> show 1x1 Settings tile so box is never blank */
+    if (cnt == 0) {
+        tiles[cnt++] = make_tray_tile(sh, "preferences-system-symbolic",
+            "Customize Status Tray", "/usr/bin/hikmah-control taskbar");
+    }
+
+    /* Dynamic Responsive Grid: 1x1 for 1 icon, Nx1 for 2..5, up to 5x5 (max 5 cols!) */
+    int cols = (cnt < 5) ? cnt : 5;
+    int rows = (cnt + cols - 1) / cols;
+    int vis_rows = (rows > 5) ? 5 : rows;
+
+    for (int i = 0; i < cnt; i++) {
+        gtk_grid_attach(GTK_GRID(sh->tray_grid), tiles[i], i % cols, i / cols, 1, 1);
+    }
+
+    int cell = 44;
+    int gap  = 6;
+    int pad  = 18;
+    int gw = cols * cell + (cols - 1) * gap + pad;
+    int gh = vis_rows * cell + (vis_rows - 1) * gap + pad;
+
+    gtk_widget_set_size_request(sh->tray_popup_win, gw, gh);
+    gtk_window_resize(GTK_WINDOW(sh->tray_popup_win), gw, gh);
+    gtk_widget_show_all(sh->tray_grid);
+
+    /* Attach XEmbed IDs after widgets are realized/shown */
+    for (int i = 0; i < cnt; i++) {
+        GList *ch = gtk_container_get_children(GTK_CONTAINER(tiles[i]));
+        if (ch && ch->data) {
+            Window xid = (Window)(uintptr_t)g_object_get_data(G_OBJECT(ch->data), "xtray-win");
+            if (xid != 0) gtk_socket_add_id(GTK_SOCKET(ch->data), xid);
+        }
+        g_list_free(ch);
+    }
+
+    if (gtk_widget_get_visible(sh->tray_popup_win)) {
+        place_tray_popup_flush(sh, gw, gh);
+    }
+}
+
+static void on_tray_arrow_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    HikmahShell *sh = (HikmahShell *)data;
+    if (gtk_widget_get_visible(sh->tray_popup_win)) {
+        hide_tray_popup(sh);
+        return;
+    }
+    if ((g_get_monotonic_time() - sh->last_tray_close_us) < 220000) return;
+
+    hikmah_hide_popups_except(sh, "tray");
+    sh->tray_opened_us = g_get_monotonic_time();
+    sh->tray_last_w = 0;
+    sh->tray_last_h = 0;
+    populate_tray_grid(sh);
+
+    gtk_widget_show_all(sh->tray_popup_win);
+    int aw = 0, ah = 0;
+    gtk_window_get_size(GTK_WINDOW(sh->tray_popup_win), &aw, &ah);
+    if (aw > 0 && ah > 0) place_tray_popup_flush(sh, aw, ah);
+    g_idle_add(tray_post_show_idle, sh);
+    gtk_window_present_with_time(GTK_WINDOW(sh->tray_popup_win), GDK_CURRENT_TIME);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->tray_arrow_btn), "active");
+}
+
+static void build_tray_popup(HikmahShell *sh) {
+    sh->tray_popup_win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_widget_set_name(sh->tray_popup_win, "hikmah-tray-popup");
+    apply_rgba_visual(sh->tray_popup_win);
+    gtk_window_set_decorated(GTK_WINDOW(sh->tray_popup_win), FALSE);
+    gtk_window_set_type_hint(GTK_WINDOW(sh->tray_popup_win), GDK_WINDOW_TYPE_HINT_NORMAL);
+    gtk_window_set_gravity(GTK_WINDOW(sh->tray_popup_win), GDK_GRAVITY_NORTH_WEST);
+    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(sh->tray_popup_win), TRUE);
+    gtk_window_set_skip_pager_hint(GTK_WINDOW(sh->tray_popup_win), TRUE);
+    gtk_window_set_keep_above(GTK_WINDOW(sh->tray_popup_win), TRUE);
+    gtk_window_set_resizable(GTK_WINDOW(sh->tray_popup_win), FALSE);
+    gtk_window_stick(GTK_WINDOW(sh->tray_popup_win));
+
+    g_signal_connect(sh->tray_popup_win, "notify::is-active", G_CALLBACK(on_tray_notify_is_active), sh);
+    g_signal_connect(sh->tray_popup_win, "key-press-event",   G_CALLBACK(on_tray_key), sh);
+    g_signal_connect(sh->tray_popup_win, "size-allocate",     G_CALLBACK(on_tray_size_allocate), sh);
+
+    GtkWidget *shell = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_name(shell, "gnome-tray-shell");
+    gtk_container_add(GTK_CONTAINER(sh->tray_popup_win), shell);
+
+    sh->tray_scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sh->tray_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    sh->tray_grid = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(sh->tray_grid), 6);
+    gtk_grid_set_column_spacing(GTK_GRID(sh->tray_grid), 6);
+    gtk_container_add(GTK_CONTAINER(sh->tray_scroll), sh->tray_grid);
+    gtk_box_pack_start(GTK_BOX(shell), sh->tray_scroll, TRUE, TRUE, 0);
+}
+
+static void setup_x11_system_tray_owner(HikmahShell *sh) {
+    GdkWindow *gw = gtk_widget_get_window(sh->bar_win);
+    GdkDisplay *gdpy = gdk_display_get_default();
+    if (!gw || !gdpy) return;
+    Display *xdpy = gdk_x11_display_get_xdisplay(gdpy);
+    Window owner = gdk_x11_window_get_xid(gw);
+    if (!xdpy || !owner) return;
+
+    gdk_x11_display_error_trap_push(gdpy);
+    char sname[64];
+    snprintf(sname, sizeof(sname), "_NET_SYSTEM_TRAY_S%d", DefaultScreen(xdpy));
+    sh->atom_tray_sel    = XInternAtom(xdpy, sname, False);
+    sh->atom_tray_opcode = XInternAtom(xdpy, "_NET_SYSTEM_TRAY_OPCODE", False);
+    Atom atom_mgr        = XInternAtom(xdpy, "MANAGER", False);
+
+    XSetSelectionOwner(xdpy, sh->atom_tray_sel, owner, CurrentTime);
+    if (XGetSelectionOwner(xdpy, sh->atom_tray_sel) == owner) {
+        XEvent ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.xclient.type = ClientMessage;
+        ev.xclient.window = DefaultRootWindow(xdpy);
+        ev.xclient.message_type = atom_mgr;
+        ev.xclient.format = 32;
+        ev.xclient.data.l[0] = CurrentTime;
+        ev.xclient.data.l[1] = (long)sh->atom_tray_sel;
+        ev.xclient.data.l[2] = (long)owner;
+        XSendEvent(xdpy, DefaultRootWindow(xdpy), False, StructureNotifyMask, &ev);
+    }
+    XSync(xdpy, False);
+    gdk_x11_display_error_trap_pop_ignored(gdpy);
 }
 
 static void build_taskbar_window(HikmahShell *sh) {
@@ -2685,6 +3114,15 @@ static void build_taskbar_window(HikmahShell *sh) {
     GtkWidget *tray = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     sh->tray_box = tray;
     gtk_box_pack_end(GTK_BOX(sh->bar_root), tray, FALSE, FALSE, 0);
+
+    /* Hidden Status Tray '<' Arrow Button (Zero cluttered tray icons on taskbar!) */
+    sh->tray_arrow_btn = gtk_button_new_with_label("<");
+    gtk_widget_set_name(sh->tray_arrow_btn, "tray-arrow-btn");
+    gtk_button_set_relief(GTK_BUTTON(sh->tray_arrow_btn), GTK_RELIEF_NONE);
+    gtk_widget_set_can_focus(sh->tray_arrow_btn, FALSE);
+    gtk_widget_set_tooltip_text(sh->tray_arrow_btn, "Status Tray");
+    g_signal_connect(sh->tray_arrow_btn, "clicked", G_CALLBACK(on_tray_arrow_clicked), sh);
+    gtk_box_pack_start(GTK_BOX(tray), sh->tray_arrow_btn, FALSE, FALSE, 0);
 
     GtkWidget *clk_btn = gtk_button_new();
     gtk_button_set_relief(GTK_BUTTON(clk_btn), GTK_RELIEF_NONE);
@@ -2755,6 +3193,7 @@ int main(int argc, char **argv) {
     build_overflow_popup(&sh);
     build_preview_popup(&sh);
     build_calendar_flyout(&sh);
+    build_tray_popup(&sh);
     hikmah_startmenu_init(&sh);
     setup_global_super_key(&sh);
 
@@ -2796,6 +3235,7 @@ int main(int argc, char **argv) {
     gtk_widget_show_all(sh.bar_win);
     update_notif_badge(&sh);
     position_taskbar(&sh);
+    setup_x11_system_tray_owner(&sh);
 
     gtk_main();
     if (sh.dbus_owner_id) g_bus_unown_name(sh.dbus_owner_id);

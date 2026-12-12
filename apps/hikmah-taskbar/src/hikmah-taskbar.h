@@ -5,6 +5,7 @@
 #define WNCK_I_KNOW_THIS_IS_UNSTABLE
 
 #include <gtk/gtk.h>
+#include <gtk/gtkx.h>
 #include <gdk/gdkx.h>
 #include <gdk/gdkkeysyms.h>
 #include <glib-unix.h>
@@ -99,6 +100,11 @@ typedef struct {
     bool locked;
     bool enable_hover_peek;
     bool dnd_enabled;
+    bool tray_show_net;
+    bool tray_show_vol;
+    bool tray_show_pwr;
+    bool tray_show_settings;
+    bool tray_show_markaz;
 
     /* Dynamic CSS provider */
     GtkCssProvider *css_provider;
@@ -149,15 +155,31 @@ typedef struct {
     GtkWidget *pending_hover_btn;
     int prev_x, prev_y, prev_w, prev_h;
 
-    /* Calendar + Notification Center flyout */
+    /* Calendar + Notification Center flyout (GNOME Adwaita Popover) */
     GtkWidget *cal_win;
+    GtkWidget *cal_weekday_lbl;
     GtkWidget *cal_big_time;
     GtkWidget *cal_big_date;
     GtkWidget *notif_list_box;
     GtkWidget *dnd_switch;
     gint64 last_cal_close_us;
+    gint64 cal_opened_us;
     guint cal_focus_hide_timer;
     int cal_last_placed_w, cal_last_placed_h;
+
+    /* Hidden Status Tray (< Arrow) -> Responsive 1x1..5x5 GNOME Popup Box */
+    GtkWidget *tray_arrow_btn;
+    GtkWidget *tray_popup_win;
+    GtkWidget *tray_grid;
+    GtkWidget *tray_scroll;
+    gint64 last_tray_close_us;
+    gint64 tray_opened_us;
+    guint tray_focus_hide_timer;
+    int tray_last_w, tray_last_h;
+    Window xtray_clients[25];
+    int xtray_count;
+    Atom atom_tray_sel;
+    Atom atom_tray_opcode;
     NotifItem notifs[MAX_NOTIFS];
     int notif_count;
     guint32 next_notif_id;
