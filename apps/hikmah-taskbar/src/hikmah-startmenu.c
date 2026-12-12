@@ -40,10 +40,7 @@ static void load_sm_pins(HikmahShell *sh) {
     FILE *f = fopen(path, "r");
     if (!f) {
         snprintf(sh->sm_pins[sh->sm_pin_count++], 128, "thunar");
-        if (access("/usr/bin/markaz", X_OK) == 0)
-            snprintf(sh->sm_pins[sh->sm_pin_count++], 128, "markaz");
-        else
-            snprintf(sh->sm_pins[sh->sm_pin_count++], 128, "xfce4-terminal");
+        snprintf(sh->sm_pins[sh->sm_pin_count++], 128, "markaz");
         save_sm_pins(sh);
         return;
     }
@@ -1130,7 +1127,7 @@ void hikmah_startmenu_init(HikmahShell *sh) {
     GtkWidget *ulbl = gtk_label_new(sh->user_name);
     gtk_label_set_xalign(GTK_LABEL(ulbl), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(ulbl), "sm-user-name");
-    GtkWidget *usub = gtk_label_new(sh->os_pretty[0] ? sh->os_pretty : "Hikmah Shell");
+    GtkWidget *usub = gtk_label_new("Hikmah OS 2.0");
     gtk_label_set_xalign(GTK_LABEL(usub), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(usub), "sm-user-sub");
     gtk_box_pack_start(GTK_BOX(ucol), ulbl, FALSE, FALSE, 0);
@@ -1179,10 +1176,7 @@ void hikmah_startmenu_init(HikmahShell *sh) {
 
     gtk_box_pack_start(GTK_BOX(right), make_place_btn(sh, "Devices & Printers", NULL, "xfdesktop-settings"), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(right), make_place_btn(sh, "Startup Apps",       NULL, "xfce4-session-settings"), FALSE, FALSE, 0);
-    const char *help_cmd = (access("/usr/bin/markaz", X_OK) == 0)
-        ? "/usr/bin/markaz -T 'Hikmah Help' -e 'neofetch; echo \"Press Enter to close...\"; read'"
-        : "x-terminal-emulator -e sh -c 'uname -a; lsb_release -a 2>/dev/null || cat /etc/os-release; echo; read -p \"Press Enter...\" _'";
-    gtk_box_pack_start(GTK_BOX(right), make_place_btn(sh, "Help & Support",     NULL, help_cmd), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(right), make_place_btn(sh, "Help & Support",     NULL, "/usr/bin/markaz -T 'Hikmah Help' -e 'neofetch; echo \"Press Enter to close...\"; read'"), FALSE, FALSE, 0);
 
     GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_pack_start(GTK_BOX(right), spacer, TRUE, TRUE, 0);

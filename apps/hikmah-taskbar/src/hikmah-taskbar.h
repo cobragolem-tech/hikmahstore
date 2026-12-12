@@ -35,7 +35,6 @@
 #define MAX_GROUPS       64
 #define MAX_GROUP_WINS   32
 #define MAX_NOTIFS       24
-#define MAX_TOASTS       4
 #define MAX_RECENTS      32
 
 typedef enum {
@@ -75,18 +74,6 @@ typedef struct {
     char body[320];
     char time_str[16];
 } NotifItem;
-
-typedef struct {
-    guint32 id;
-    char app_name[96];
-    char app_icon[128];
-    char summary[160];
-    char body[320];
-    char time_str[16];
-    guint expire_timer;
-    bool swiping;
-    double swipe_start_x;
-} ToastItem;
 
 typedef struct {
     char app_id[128];
@@ -283,13 +270,6 @@ typedef struct {
     guint32 next_notif_id;
     guint dbus_owner_id;
 
-    /* Android-style Compact Bottom-Right Notification Toast Stack (Max 4) */
-    GtkWidget *toast_win;
-    GtkWidget *toast_box;
-    ToastItem toasts[MAX_TOASTS];
-    int toast_count;
-    int toast_last_w, toast_last_h;
-
     /* Taskbar Settings & User Profile dialogs */
     GtkWidget *settings_win;
     GtkWidget *set_dark_btn;
@@ -344,7 +324,6 @@ typedef struct {
 
     char user_name[64];
     char home_dir[512];
-    char os_pretty[64];
 } HikmahShell;
 
 /* Shared utility & sync API (hikmah-taskbar.c) */
@@ -352,7 +331,6 @@ int hikmah_effective_bar_h(HikmahShell *sh);
 void hikmah_ensure_config_dir(HikmahShell *sh);
 void hikmah_spawn_detached(const char *cmd);
 void hikmah_open_folder(const char *path);
-const char *hikmah_terminal_cmd(void);
 GtkWidget *hikmah_make_icon(const char *icon_name, int px);
 void hikmah_destroy_menu_deferred(GtkWidget *menu);
 void hikmah_load_applications(HikmahShell *sh);
