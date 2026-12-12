@@ -1,12 +1,12 @@
 {
   "id": "hikmah-taskbar",
   "name": "Hikmah Taskbar",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "category": "System",
   "arch": "amd64",
-  "description": "Metro Classic Taskbar, Start Menu, Visible Control Center Pill & Background Status Tray",
-  "package": "pool/hikmah-taskbar_2.6.1_amd64.hik",
+  "description": "Phase 5 Final: Metro Classic Taskbar, Start Menu, Control Center with Above-Bar Tooltips & Compact Auto-Fit",
+  "package": "pool/hikmah-taskbar_2.6.2_amd64.hik",
   "icon": "apps/hikmah-taskbar/icon.png",
-  "size_bytes": 62728,
-  "sha256": "2e5c3984e21b10f60b44fe8e04b661255b29a1a1204f023363f0c20953af34cc"
+  "size_bytes": 63716,
+  "sha256": "44b2a92eac3da339765cb5dfddf1948e229126589fa1966f1f5406e0d891521f"
 }

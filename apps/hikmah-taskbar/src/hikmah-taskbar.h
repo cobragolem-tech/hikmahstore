@@ -201,6 +201,12 @@ typedef struct {
     GtkWidget *cc_pill_bat_img;
     GtkWidget *cc_pill_bat_lbl;
 
+    /* Custom Above-Taskbar Ghost Tooltip (ALWAYS opens cleanly above taskbar top edge!) */
+    GtkWidget *cc_tip_win;
+    GtkWidget *cc_tip_lbl;
+    GtkWidget *cc_tip_anchor;
+    guint cc_tip_timer;
+
     /* Control Center Popup Window (Windows 10 Metro Classic) */
     GtkWidget *cc_win;
     GtkWidget *cc_stack;

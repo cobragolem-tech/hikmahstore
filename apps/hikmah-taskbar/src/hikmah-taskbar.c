@@ -403,7 +403,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
 
     gchar *css = g_strdup_printf(
         "#hikmah-taskbar, #hikmah-start-menu, #hikmah-cal-flyout, #hikmah-preview-popup, "
-        "#hikmah-overflow-popup, #hikmah-cc-win, #hikmah-tray-popup, #hikmah-tb-settings, #hikmah-profile-win {\n"
+        "#hikmah-overflow-popup, #hikmah-cc-win, #hikmah-tray-popup, #hikmah-ghost-tip, #hikmah-tb-settings, #hikmah-profile-win {\n"
         "  background-image: none; text-shadow: none; -gtk-icon-shadow: none;\n"
         "}\n"
         "#hikmah-taskbar button, #hikmah-start-menu button, #hikmah-cal-flyout button, "
@@ -512,8 +512,10 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         "#tray-arrow-btn { min-width: 22px; padding: 0 5px; margin: 2px 1px; border-radius: 2px; "
         "  background-color: transparent; border: 1px solid transparent; color: %s; font-size: 12px; font-weight: 700; box-shadow: none; }\n"
         "#tray-arrow-btn:hover, #tray-arrow-btn.active { background-color: %s; border-color: %s; }\n"
-        "#cc-pill { padding: 0 8px; margin: 2px 2px; border-radius: 2px; background-color: transparent; border: 1px solid transparent; color: %s; }\n"
+        "#cc-pill { padding: 0; margin: 3px 3px; border-radius: 3px; background-color: transparent; border: 1px solid transparent; color: %s; }\n"
         "#cc-pill.hovered, #cc-pill.active { background-color: %s; border-color: %s; }\n"
+        "#hikmah-ghost-tip { background-color: %s; border: 1px solid %s; border-radius: 2px; color: %s; padding: 0; }\n"
+        ".ghost-tip-lbl { font-size: 11px; font-weight: 500; color: %s; padding: 5px 10px; }\n"
         ".cc-pill-bat { font-size: 10.5px; font-weight: 600; color: %s; }\n"
         ".cc-bt-conn { color: %s; }\n"
         /* Windows 10 Metro Classic Control Center Popup */
@@ -621,6 +623,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         /* control center pill + metro classic cc + status tray */
         shell_fg, shell_hov, run_bdr,
         shell_fg, shell_hov, run_bdr,
+        pane_bg, bdr_str, fg_main, fg_main,
         shell_fg, accent,
         shell_bg, shell_bdr, shell_fg,
         pane_bg, bdr_sub,

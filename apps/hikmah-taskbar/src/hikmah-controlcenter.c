@@ -49,6 +49,81 @@ static const char *cc_pick_icon(const char *a, const char *b, const char *c) {
     return a ? a : (b ? b : "applications-system-symbolic");
 }
 
+
+/* ==================== ABOVE-TASKBAR GHOST TOOLTIP ==================== */
+static void cc_tip_hide(HikmahShell *sh) {
+    if (sh->cc_tip_timer) {
+        g_source_remove(sh->cc_tip_timer);
+        sh->cc_tip_timer = 0;
+    }
+    sh->cc_tip_anchor = NULL;
+    if (sh->cc_tip_win && gtk_widget_get_visible(sh->cc_tip_win)) {
+        gtk_widget_hide(sh->cc_tip_win);
+    }
+}
+
+static gboolean cc_tip_show_cb(gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    sh->cc_tip_timer = 0;
+    if (!sh->cc_tip_anchor || !sh->cc_tip_win || !sh->cc_tip_lbl) return G_SOURCE_REMOVE;
+    /* Don't overlap if Control Center popup itself is already open */
+    if (sh->cc_win && gtk_widget_get_visible(sh->cc_win)) return G_SOURCE_REMOVE;
+
+    const char *txt = (const char *)g_object_get_data(G_OBJECT(sh->cc_tip_anchor), "ghost-tip");
+    if (!txt || !txt[0]) return G_SOURCE_REMOVE;
+
+    gtk_label_set_text(GTK_LABEL(sh->cc_tip_lbl), txt);
+    gtk_window_resize(GTK_WINDOW(sh->cc_tip_win), 1, 1);
+    gtk_widget_show_all(sh->cc_tip_win);
+
+    int tw = 0, th = 0;
+    gtk_window_get_size(GTK_WINDOW(sh->cc_tip_win), &tw, &th);
+    if (tw < 40) tw = 120;
+    if (th < 18) th = 26;
+
+    int bh = hikmah_effective_bar_h(sh);
+    int tx = sh->mon_x + sh->mon_w - tw - 8;
+    if (gtk_widget_get_window(sh->cc_tip_anchor)) {
+        GdkRectangle alloc;
+        int wx = 0, wy = 0;
+        gtk_widget_get_allocation(sh->cc_tip_anchor, &alloc);
+        gdk_window_get_origin(gtk_widget_get_window(sh->cc_tip_anchor), &wx, &wy);
+        tx = wx + alloc.x + (alloc.width / 2) - (tw / 2);
+    }
+    if (tx < sh->mon_x + 4) tx = sh->mon_x + 4;
+    if (tx + tw > sh->mon_x + sh->mon_w - 4) tx = sh->mon_x + sh->mon_w - tw - 4;
+
+    /* Always open cleanly ABOVE the taskbar top edge! */
+    int ty = sh->mon_y + sh->mon_h - bh - th - 4;
+    if (ty < sh->mon_y + 4) ty = sh->mon_y + 4;
+
+    gtk_window_move(GTK_WINDOW(sh->cc_tip_win), tx, ty);
+    return G_SOURCE_REMOVE;
+}
+
+static void cc_tip_set_text(GtkWidget *slot, const char *txt) {
+    if (!slot) return;
+    g_object_set_data_full(G_OBJECT(slot), "ghost-tip", g_strdup(txt ? txt : ""), g_free);
+}
+
+static void cc_tip_schedule(HikmahShell *sh, GtkWidget *slot) {
+    if (sh->cc_tip_timer) g_source_remove(sh->cc_tip_timer);
+    sh->cc_tip_anchor = slot;
+    if (sh->cc_tip_win && gtk_widget_get_visible(sh->cc_tip_win)) {
+        /* Already visible while sliding across pill icons -> update immediately! */
+        cc_tip_show_cb(sh);
+    } else {
+        sh->cc_tip_timer = g_timeout_add(180, cc_tip_show_cb, sh);
+    }
+}
+
+static void cc_fit_window_height(HikmahShell *sh) {
+    if (!sh->cc_win || !gtk_widget_get_visible(sh->cc_win)) return;
+    sh->cc_last_w = 0;
+    sh->cc_last_h = 0;
+    gtk_window_resize(GTK_WINDOW(sh->cc_win), 336, 1);
+}
+
 /* ==================== LOW-LEVEL SYSTEM PROBES ==================== */
 static bool read_file_str(const char *path, char *buf, size_t sz) {
     buf[0] = 0;
@@ -346,14 +421,33 @@ static gboolean on_pill_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer data)
     if (ev->detail == GDK_NOTIFY_INFERIOR) return FALSE;
     HikmahShell *sh = (HikmahShell *)data;
     if (sh->cc_pill_ev) gtk_style_context_remove_class(gtk_widget_get_style_context(sh->cc_pill_ev), "hovered");
+    cc_tip_hide(sh);
     return FALSE;
 }
 
 static gboolean on_pill_press(GtkWidget *w, GdkEventButton *ev, gpointer data) {
     (void)w;
     if (ev->button != 1) return FALSE;
-    hikmah_cc_toggle((HikmahShell *)data);
+    HikmahShell *sh = (HikmahShell *)data;
+    cc_tip_hide(sh);
+    hikmah_cc_toggle(sh);
     return TRUE;
+}
+
+static gboolean on_pill_slot_enter(GtkWidget *slot, GdkEventCrossing *ev, gpointer data) {
+    (void)ev;
+    HikmahShell *sh = (HikmahShell *)data;
+    if (sh->cc_pill_ev) gtk_style_context_add_class(gtk_widget_get_style_context(sh->cc_pill_ev), "hovered");
+    cc_tip_schedule(sh, slot);
+    return FALSE;
+}
+
+static gboolean on_pill_slot_leave(GtkWidget *slot, GdkEventCrossing *ev, gpointer data) {
+    (void)slot;
+    if (ev->detail == GDK_NOTIFY_INFERIOR) return FALSE;
+    HikmahShell *sh = (HikmahShell *)data;
+    if (sh->cc_tip_anchor == slot) cc_tip_hide(sh);
+    return FALSE;
 }
 
 static GtkWidget *make_pill_slot(HikmahShell *sh, GtkWidget *child) {
@@ -362,7 +456,8 @@ static GtkWidget *make_pill_slot(HikmahShell *sh, GtkWidget *child) {
     gtk_widget_add_events(ev, GDK_BUTTON_PRESS_MASK | GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
     gtk_widget_set_no_show_all(ev, TRUE);
     g_signal_connect(ev, "button-press-event", G_CALLBACK(on_pill_press), sh);
-    g_signal_connect(ev, "enter-notify-event", G_CALLBACK(on_pill_enter), sh);
+    g_signal_connect(ev, "enter-notify-event", G_CALLBACK(on_pill_slot_enter), sh);
+    g_signal_connect(ev, "leave-notify-event", G_CALLBACK(on_pill_slot_leave), sh);
     gtk_container_add(GTK_CONTAINER(ev), child);
     return ev;
 }
@@ -375,8 +470,11 @@ GtkWidget *hikmah_cc_build_pill(HikmahShell *sh) {
     g_signal_connect(sh->cc_pill_ev, "leave-notify-event", G_CALLBACK(on_pill_leave), sh);
     g_signal_connect(sh->cc_pill_ev, "button-press-event", G_CALLBACK(on_pill_press), sh);
 
-    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    /* Generous left/right breathing margin + clean spacing inside the hover pill */
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
     gtk_widget_set_valign(row, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_start(row, 10);
+    gtk_widget_set_margin_end(row, 10);
     gtk_container_add(GTK_CONTAINER(sh->cc_pill_ev), row);
 
     /* 1. Bluetooth (Flexible: hidden when OFF or no BT adapter) */
@@ -439,7 +537,7 @@ static void cc_update_pill_ui(HikmahShell *sh) {
             snprintf(tip, sizeof(tip), "Bluetooth: On (Not connected)");
             gtk_style_context_remove_class(gtk_widget_get_style_context(sh->cc_pill_bt_img), "cc-bt-conn");
         }
-        gtk_widget_set_tooltip_text(sh->cc_pill_bt_ev, tip);
+        cc_tip_set_text(sh->cc_pill_bt_ev, tip);
         show_slot_force(sh->cc_pill_bt_ev);
     } else {
         gtk_widget_hide(sh->cc_pill_bt_ev);
@@ -447,7 +545,7 @@ static void cc_update_pill_ui(HikmahShell *sh) {
 
     /* 2. Network: Airplane / Ethernet / Wi-Fi */
     if (sh->airplane_on) {
-        gtk_widget_set_tooltip_text(sh->cc_pill_air_ev, "Airplane Mode: On");
+        cc_tip_set_text(sh->cc_pill_air_ev, "Airplane Mode: On");
         show_slot_force(sh->cc_pill_air_ev);
         gtk_widget_hide(sh->cc_pill_eth_ev);
         gtk_widget_hide(sh->cc_pill_wifi_ev);
@@ -462,11 +560,11 @@ static void cc_update_pill_ui(HikmahShell *sh) {
             snprintf(wtip, sizeof(wtip), "Wi-Fi: %s (Signal: %d%%)",
                      sh->wifi_ssid[0] ? sh->wifi_ssid : "Connected", sh->wifi_signal);
             gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_eth_img), "network-wired-symbolic", GTK_ICON_SIZE_MENU);
-            gtk_widget_set_tooltip_text(sh->cc_pill_eth_ev, etip);
+            cc_tip_set_text(sh->cc_pill_eth_ev, etip);
             show_slot_force(sh->cc_pill_eth_ev);
 
             gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_wifi_img), wifi_signal_icon_name(sh->wifi_signal), GTK_ICON_SIZE_MENU);
-            gtk_widget_set_tooltip_text(sh->cc_pill_wifi_ev, wtip);
+            cc_tip_set_text(sh->cc_pill_wifi_ev, wtip);
             show_slot_force(sh->cc_pill_wifi_ev);
         } else if (sh->wifi_connected) {
             /* Only Wi-Fi connected: hide crossed Ethernet, show Wi-Fi signal range! */
@@ -475,7 +573,7 @@ static void cc_update_pill_ui(HikmahShell *sh) {
                      sh->wifi_ssid[0] ? sh->wifi_ssid : "Connected", sh->wifi_signal);
             gtk_widget_hide(sh->cc_pill_eth_ev);
             gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_wifi_img), wifi_signal_icon_name(sh->wifi_signal), GTK_ICON_SIZE_MENU);
-            gtk_widget_set_tooltip_text(sh->cc_pill_wifi_ev, wtip);
+            cc_tip_set_text(sh->cc_pill_wifi_ev, wtip);
             show_slot_force(sh->cc_pill_wifi_ev);
         } else if (sh->eth_connected) {
             /* Only Ethernet connected */
@@ -483,13 +581,13 @@ static void cc_update_pill_ui(HikmahShell *sh) {
             snprintf(etip, sizeof(etip), "Ethernet: Connected (%s%s%s)",
                      sh->eth_ifname, sh->eth_ip[0] ? " • " : "", sh->eth_ip);
             gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_eth_img), "network-wired-symbolic", GTK_ICON_SIZE_MENU);
-            gtk_widget_set_tooltip_text(sh->cc_pill_eth_ev, etip);
+            cc_tip_set_text(sh->cc_pill_eth_ev, etip);
             show_slot_force(sh->cc_pill_eth_ev);
             gtk_widget_hide(sh->cc_pill_wifi_ev);
         } else {
             /* Neither connected: crossed/slashed Ethernet icon */
             gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_eth_img), cc_pick_icon("network-wired-disconnected-symbolic", "network-wired-offline-symbolic", "network-offline-symbolic"), GTK_ICON_SIZE_MENU);
-            gtk_widget_set_tooltip_text(sh->cc_pill_eth_ev, "Network: Disconnected (No Internet)");
+            cc_tip_set_text(sh->cc_pill_eth_ev, "Network: Disconnected (No Internet)");
             show_slot_force(sh->cc_pill_eth_ev);
             gtk_widget_hide(sh->cc_pill_wifi_ev);
         }
@@ -501,7 +599,7 @@ static void cc_update_pill_ui(HikmahShell *sh) {
     char vtip[64];
     if (sh->volume_muted || sh->volume_pct <= 0) snprintf(vtip, sizeof(vtip), "Volume: Muted");
     else snprintf(vtip, sizeof(vtip), "Volume: %d%%", sh->volume_pct);
-    gtk_widget_set_tooltip_text(sh->cc_pill_vol_ev, vtip);
+    cc_tip_set_text(sh->cc_pill_vol_ev, vtip);
     show_slot_force(sh->cc_pill_vol_ev);
 
     /* 4. Battery (Flexible: hidden on Desktop PC) */
@@ -512,7 +610,7 @@ static void cc_update_pill_ui(HikmahShell *sh) {
         gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_bat_img),
             battery_icon_name(sh->bat_pct, sh->bat_charging), GTK_ICON_SIZE_MENU);
         gtk_label_set_text(GTK_LABEL(sh->cc_pill_bat_lbl), bbuf);
-        gtk_widget_set_tooltip_text(sh->cc_pill_bat_ev, btip);
+        cc_tip_set_text(sh->cc_pill_bat_ev, btip);
         show_slot_force(sh->cc_pill_bat_ev);
     } else {
         gtk_widget_hide(sh->cc_pill_bat_ev);
@@ -654,6 +752,7 @@ static gboolean cc_post_show_idle(gpointer data) {
 }
 
 void hikmah_cc_hide(HikmahShell *sh) {
+    cc_tip_hide(sh);
     if (sh->cc_focus_hide_timer) {
         g_source_remove(sh->cc_focus_hide_timer);
         sh->cc_focus_hide_timer = 0;
@@ -702,6 +801,7 @@ static gboolean on_cc_key(GtkWidget *w, GdkEventKey *ev, gpointer data) {
         const char *cur = gtk_stack_get_visible_child_name(GTK_STACK(sh->cc_stack));
         if (cur && strcmp(cur, "main") != 0) {
             gtk_stack_set_visible_child_name(GTK_STACK(sh->cc_stack), "main");
+            cc_fit_window_height(sh);
             return TRUE;
         }
         hikmah_cc_hide(sh);
@@ -715,6 +815,7 @@ static void on_cc_back_clicked(GtkWidget *b, gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     gtk_stack_set_visible_child_name(GTK_STACK(sh->cc_stack), "main");
     cc_rebuild_tiles(sh);
+    cc_fit_window_height(sh);
 }
 
 /* ==================== SUB-PAGE 1: WI-FI (LIVE SCAN + INLINE PASSWORD + FORGET) ==================== */
@@ -1102,12 +1203,14 @@ static void on_tile_wifi_open(GtkWidget *b, gpointer d) {
     (void)b; HikmahShell *sh = d;
     cc_populate_wifi_list(sh);
     gtk_stack_set_visible_child_name(GTK_STACK(sh->cc_stack), "wifi");
+    cc_fit_window_height(sh);
 }
 static void on_tile_bt_toggle(GtkWidget *b, gpointer d) { (void)b; HikmahShell *sh = d; toggle_bt_radio(sh, !sh->bt_on); }
 static void on_tile_bt_open(GtkWidget *b, gpointer d) {
     (void)b; HikmahShell *sh = d;
     cc_populate_bt_list(sh);
     gtk_stack_set_visible_child_name(GTK_STACK(sh->cc_stack), "bluetooth");
+    cc_fit_window_height(sh);
 }
 static void on_tile_airplane(GtkWidget *b, gpointer d) { (void)b; toggle_airplane((HikmahShell *)d); }
 static void on_tile_hs_toggle(GtkWidget *b, gpointer d) { (void)b; HikmahShell *sh = d; toggle_hotspot(sh, !sh->hotspot_on); }
@@ -1119,11 +1222,13 @@ static void on_tile_hs_open(GtkWidget *b, gpointer d) {
     if (sh->cc_hs_pass_entry) gtk_entry_set_text(GTK_ENTRY(sh->cc_hs_pass_entry), sh->hotspot_pass);
     sh->cc_updating_ui = false;
     gtk_stack_set_visible_child_name(GTK_STACK(sh->cc_stack), "hotspot");
+    cc_fit_window_height(sh);
 }
 static void on_tile_power_open(GtkWidget *b, gpointer d) {
     (void)b; HikmahShell *sh = d;
     cc_refresh_power_cards(sh);
     gtk_stack_set_visible_child_name(GTK_STACK(sh->cc_stack), "power");
+    cc_fit_window_height(sh);
 }
 static void on_tile_location(GtkWidget *b, gpointer d) {
     (void)b; HikmahShell *sh = d;
@@ -1301,6 +1406,10 @@ static void cc_rebuild_tiles(HikmahShell *sh) {
         gtk_grid_attach(GTK_GRID(sh->cc_tiles_grid), tiles[i], i % 2, i / 2, 1, 1);
     }
     gtk_widget_show_all(sh->cc_tiles_grid);
+    if (sh->cc_win && gtk_widget_get_visible(sh->cc_win)) {
+        const char *cur = gtk_stack_get_visible_child_name(GTK_STACK(sh->cc_stack));
+        if (cur && strcmp(cur, "main") == 0) cc_fit_window_height(sh);
+    }
 }
 
 /* ==================== SLIDERS & FOOTER HANDLERS ==================== */
@@ -1655,9 +1764,23 @@ void hikmah_cc_init(HikmahShell *sh) {
     gtk_container_add(GTK_CONTAINER(sh->cc_win), root);
 
     /* Stack: Main Control Center + Sub-pages (Instant switch, zero heavy animation!) */
+    /* Custom Above-Taskbar Ghost Tooltip Popup (never clipped below taskbar!) */
+    sh->cc_tip_win = gtk_window_new(GTK_WINDOW_POPUP);
+    gtk_widget_set_name(sh->cc_tip_win, "hikmah-ghost-tip");
+    gtk_window_set_decorated(GTK_WINDOW(sh->cc_tip_win), FALSE);
+    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(sh->cc_tip_win), TRUE);
+    gtk_window_set_skip_pager_hint(GTK_WINDOW(sh->cc_tip_win), TRUE);
+    gtk_window_set_keep_above(GTK_WINDOW(sh->cc_tip_win), TRUE);
+    sh->cc_tip_lbl = gtk_label_new("");
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->cc_tip_lbl), "ghost-tip-lbl");
+    gtk_container_add(GTK_CONTAINER(sh->cc_tip_win), sh->cc_tip_lbl);
+
     sh->cc_stack = gtk_stack_new();
     gtk_stack_set_transition_type(GTK_STACK(sh->cc_stack), GTK_STACK_TRANSITION_TYPE_NONE);
-    gtk_box_pack_start(GTK_BOX(root), sh->cc_stack, TRUE, TRUE, 0);
+    /* CRITICAL: vhomogeneous=FALSE eliminates the empty bottom gap! Window shrinks/grows
+       tightly to fit active page and anchors flush bottom-to-top above the taskbar. */
+    gtk_stack_set_vhomogeneous(GTK_STACK(sh->cc_stack), FALSE);
+    gtk_box_pack_start(GTK_BOX(root), sh->cc_stack, FALSE, FALSE, 0);
 
     /* ---- MAIN PAGE ---- */
     GtkWidget *main_pg = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
@@ -1728,7 +1851,7 @@ void hikmah_cc_init(HikmahShell *sh) {
     /* Section C: Thin Horizontal Divider + Footer Bar (Battery + Power ... Settings) */
     GtkWidget *fsep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_style_context_add_class(gtk_widget_get_style_context(fsep), "cc-sep");
-    gtk_box_pack_start(GTK_BOX(root), fsep, FALSE, FALSE, 6);
+    gtk_box_pack_start(GTK_BOX(root), fsep, FALSE, FALSE, 5);
 
     GtkWidget *foot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
 
