@@ -1,32 +1,51 @@
 /*
- * Hikmah Docklike Taskbar — Phase 4A Core Engine (Hikmah OS 2.0 Zahida)
+ * Hikmah Docklike Taskbar — Crash-Proof Final Engine (Phase 4A + 4B)
  *
- * Implements:
- *   - Responsive Bottom Taskbar (auto-scales height & icons to screen resolution)
- *   - Light & Dark Theme Engine + Custom Taskbar Color Picker (live reload)
- *   - Docklike App Grouping (merged Pinned + Running icons, Win7 glass-box frame)
- *   - Real Live Window Thumbnail Hover Previews via XComposite + xfwm4 compositor
- *   - Drag-to-Reorder Swap Only on Taskbar (persists pinned order)
- *   - Right-Click App Menu: Open Windows list, New Window, Pin/Unpin ANY app,
- *     Close All, and End Task (kill process PID)
- *   - Right-Click Empty Taskbar: Taskbar Settings, Show Desktop, Lock Taskbar
- *   - System Tray: Clock/Date + Split Calendar & DBus Notification Center Flyout
- *   - Far-Right Full-Height Vertical Peek Desktop Strip (hover peek + click toggle)
+ * Key Fixes & Upgrades:
+ *   1. ZERO BadPixmap / X11 Crashes: Entire XComposite + Cairo + XFreePixmap +
+ *      XSync pipeline runs inside gdk_x11_display_error_trap_push/pop_ignored.
+ *   2. ZERO Self-Kill / Menu / Lock Crashes:
+ *        - End Task NEVER kills getpid() (closes Taskbar Settings safely instead!)
+ *        - All dock rebuilds are debounced via g_idle_add (never destroys widgets
+ *          mid-event or mid-drag; clears pending_hover_btn safely)
+ *        - Context menus destroy asynchronously via g_timeout_add(120, ...)
+ *   3. TRUE Live-Slide Drag-to-Reorder on Taskbar:
+ *        - Direct pointer motion tracking reorders sibling buttons in real time
+ *          via gtk_box_reorder_child() as you slide past neighbors' midpoints!
+ *   4. 100% Fixed Light & Dark Theme CSS:
+ *        - `background-image: none; text-shadow: none;` on ALL widgets so
+ *          Adwaita:dark never leaks dark buttons into Light Mode!
+ *        - Syncs gtk-application-prefer-dark-theme dynamically.
+ *   5. Flush Bottom-Right Calendar + Notification Center Flyout & Centered Clock
+ *   6. User Profile / Account Info Dialog (opened from Start Menu User Card)
  */
 
 #include "hikmah-taskbar.h"
 
-static GtkTargetEntry DOCK_DND_TARGETS[] = {
-    { (gchar *)"application/x-hikmah-dock-item", GTK_TARGET_SAME_APP, 0 }
-};
-
-/* Forward declarations */
 static void hide_preview_popup(HikmahShell *sh);
 static void hide_calendar_flyout(HikmahShell *sh);
 static void rebuild_notif_list_ui(HikmahShell *sh);
+static void hikmah_rebuild_dock_now(HikmahShell *sh);
 
-/* ==================== CONFIG & FILE HELPERS ==================== */
-static void ensure_config_dir(HikmahShell *sh) {
+/* ==================== SAFE DEFERRED MENU DESTROY ==================== */
+static gboolean destroy_widget_deferred_cb(gpointer data) {
+    GtkWidget *w = GTK_WIDGET(data);
+    if (w) gtk_widget_destroy(w);
+    return G_SOURCE_REMOVE;
+}
+
+void hikmah_destroy_menu_deferred(GtkWidget *menu) {
+    if (!menu) return;
+    g_timeout_add(120, destroy_widget_deferred_cb, menu);
+}
+
+static void on_generic_menu_deactivate(GtkWidget *menu, gpointer data) {
+    (void)data;
+    hikmah_destroy_menu_deferred(menu);
+}
+
+/* ==================== CONFIG & PINS ==================== */
+void hikmah_ensure_config_dir(HikmahShell *sh) {
     char dir1[600], dir2[640];
     snprintf(dir1, sizeof(dir1), "%s/.config", sh->home_dir);
     snprintf(dir2, sizeof(dir2), "%s/.config/hikmah", sh->home_dir);
@@ -74,7 +93,7 @@ static void load_config(HikmahShell *sh) {
 }
 
 void hikmah_save_config(HikmahShell *sh) {
-    ensure_config_dir(sh);
+    hikmah_ensure_config_dir(sh);
     char path[640];
     snprintf(path, sizeof(path), "%s/.config/hikmah/taskbar.conf", sh->home_dir);
     FILE *f = fopen(path, "w");
@@ -89,7 +108,7 @@ void hikmah_save_config(HikmahShell *sh) {
 }
 
 static void save_pins(HikmahShell *sh) {
-    ensure_config_dir(sh);
+    hikmah_ensure_config_dir(sh);
     char path[640];
     snprintf(path, sizeof(path), "%s/.config/hikmah/taskbar-pins.conf", sh->home_dir);
     FILE *f = fopen(path, "w");
@@ -106,7 +125,6 @@ static void load_pins(HikmahShell *sh) {
     snprintf(path, sizeof(path), "%s/.config/hikmah/taskbar-pins.conf", sh->home_dir);
     FILE *f = fopen(path, "r");
     if (!f) {
-        /* Default initial pins: Thunar & Markaz */
         snprintf(sh->tb_pins[sh->tb_pin_count++], 128, "thunar");
         snprintf(sh->tb_pins[sh->tb_pin_count++], 128, "markaz");
         save_pins(sh);
@@ -134,19 +152,17 @@ void hikmah_toggle_taskbar_pin(HikmahShell *sh, const char *key) {
     if (!key || !key[0]) return;
     for (int i = 0; i < sh->tb_pin_count; i++) {
         if (strcasecmp(sh->tb_pins[i], key) == 0) {
-            for (int j = i; j + 1 < sh->tb_pin_count; j++) {
-                strcpy(sh->tb_pins[j], sh->tb_pins[j + 1]);
-            }
+            for (int j = i; j + 1 < sh->tb_pin_count; j++) strcpy(sh->tb_pins[j], sh->tb_pins[j + 1]);
             sh->tb_pin_count--;
             save_pins(sh);
-            hikmah_rebuild_dock(sh);
+            hikmah_schedule_rebuild_dock(sh);
             return;
         }
     }
     if (sh->tb_pin_count < MAX_PINS) {
         snprintf(sh->tb_pins[sh->tb_pin_count++], 128, "%.127s", key);
         save_pins(sh);
-        hikmah_rebuild_dock(sh);
+        hikmah_schedule_rebuild_dock(sh);
     }
 }
 
@@ -188,35 +204,55 @@ GtkWidget *hikmah_make_icon(const char *icon_name, int px) {
     return img;
 }
 
-/* ==================== DYNAMIC LIGHT / DARK + CUSTOM COLOR CSS ==================== */
+/* ==================== CRISP LIGHT / DARK THEME CSS (ZERO ADWAITA LEAK) ==================== */
+static void update_settings_theme_buttons(HikmahShell *sh) {
+    if (sh->set_dark_btn) {
+        GtkStyleContext *sc = gtk_widget_get_style_context(sh->set_dark_btn);
+        if (sh->dark_theme) gtk_style_context_add_class(sc, "selected");
+        else gtk_style_context_remove_class(sc, "selected");
+    }
+    if (sh->set_light_btn) {
+        GtkStyleContext *sc = gtk_widget_get_style_context(sh->set_light_btn);
+        if (!sh->dark_theme) gtk_style_context_add_class(sc, "selected");
+        else gtk_style_context_remove_class(sc, "selected");
+    }
+}
+
 void hikmah_apply_theme_css(HikmahShell *sh) {
     bool dk = sh->dark_theme;
+
+    /* Sync GTK's own dark/light preference dynamically! */
+    GtkSettings *gs = gtk_settings_get_default();
+    if (gs) {
+        g_object_set(G_OBJECT(gs), "gtk-application-prefer-dark-theme", dk ? TRUE : FALSE, NULL);
+    }
+
     const char *tb_bg    = sh->use_custom_color ? sh->custom_color : (dk ? "#161b22" : "#e8eef5");
     const char *tb_fg    = dk ? "#e6edf3" : "#141b24";
     const char *tb_muted = dk ? "#9aa7b8" : "#4b5a6b";
     const char *tb_bdr   = dk ? "#2b3544" : "#bac6d4";
 
-    /* Windows 7 translucent glass-box frame colors for running & active dock apps */
-    const char *run_bg   = dk ? "rgba(255, 255, 255, 0.11)" : "rgba(255, 255, 255, 0.62)";
+    const char *run_bg   = dk ? "rgba(255, 255, 255, 0.11)" : "rgba(255, 255, 255, 0.65)";
     const char *run_bdr  = dk ? "rgba(255, 255, 255, 0.28)" : "rgba(35, 70, 115, 0.36)";
-    const char *act_bg   = dk ? "rgba(130, 195, 255, 0.24)" : "rgba(180, 218, 255, 0.78)";
+    const char *act_bg   = dk ? "rgba(130, 195, 255, 0.24)" : "rgba(180, 218, 255, 0.80)";
     const char *act_bdr  = dk ? "rgba(150, 210, 255, 0.65)" : "rgba(29, 111, 216, 0.72)";
-    const char *hov_bg   = dk ? "rgba(255, 255, 255, 0.17)" : "rgba(255, 255, 255, 0.80)";
-    const char *min_bg   = dk ? "rgba(255, 255, 255, 0.05)" : "rgba(30, 50, 80, 0.08)";
+    const char *hov_bg   = dk ? "rgba(255, 255, 255, 0.17)" : "rgba(255, 255, 255, 0.85)";
+    const char *min_bg   = dk ? "rgba(255, 255, 255, 0.05)" : "rgba(30, 50, 80, 0.09)";
 
-    /* Surfaces for Start Menu, Hover Preview, Calendar/Notification Flyout & Settings */
-    const char *sh_bg    = dk ? "#1b222c" : "#dce5f0";
+    const char *sh_bg    = dk ? "#1b222c" : "#e4ebf4";
     const char *pane_bg  = dk ? "#12171e" : "#ffffff";
-    const char *surf_bg  = dk ? "#18202b" : "#f3f7fb";
+    const char *surf_bg  = dk ? "#18202b" : "#f4f7fb";
     const char *inp_bg   = dk ? "#0d1117" : "#ffffff";
-    const char *bdr_str  = dk ? "#394658" : "#9fb0c4";
-    const char *bdr_sub  = dk ? "#2a3340" : "#c5d1df";
-    const char *item_hov = dk ? "#263140" : "#d4e3f5";
-    const char *btn_bg   = dk ? "#232c39" : "#eef3f9";
-    const char *btn_hov  = dk ? "#2d394a" : "#dde7f3";
+    const char *fg_main  = dk ? "#e6edf3" : "#141b24";
+    const char *fg_sub   = dk ? "#9aa7b8" : "#4e5d6f";
+    const char *fg_ph    = dk ? "#7d8a99" : "#6b7b8e";
+    const char *bdr_str  = dk ? "#394658" : "#a8b8ca";
+    const char *bdr_sub  = dk ? "#2a3340" : "#cad5e2";
+    const char *item_hov = dk ? "#263140" : "#d6e4f5";
+    const char *btn_bg   = dk ? "#232c39" : "#ffffff";
+    const char *btn_hov  = dk ? "#2d394a" : "#e2ecf7";
     const char *accent   = dk ? "#3b82f6" : "#1d6fd8";
 
-    /* If user picked a very bright custom color on dark theme, compute auto-contrast taskbar text */
     if (sh->use_custom_color) {
         GdkRGBA rgba;
         if (gdk_rgba_parse(&rgba, sh->custom_color)) {
@@ -225,11 +261,11 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
                 tb_fg = "#111822";
                 tb_muted = "#384656";
                 tb_bdr = "rgba(0, 0, 0, 0.22)";
-                run_bg = "rgba(255, 255, 255, 0.52)";
+                run_bg = "rgba(255, 255, 255, 0.55)";
                 run_bdr = "rgba(0, 0, 0, 0.30)";
-                act_bg = "rgba(255, 255, 255, 0.76)";
+                act_bg = "rgba(255, 255, 255, 0.80)";
                 act_bdr = "rgba(29, 111, 216, 0.72)";
-                hov_bg = "rgba(255, 255, 255, 0.64)";
+                hov_bg = "rgba(255, 255, 255, 0.68)";
             } else {
                 tb_fg = "#eef4fa";
                 tb_muted = "#b6c2d0";
@@ -244,6 +280,16 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
     }
 
     gchar *css = g_strdup_printf(
+        /* Strip Adwaita default button/entry gradients everywhere inside Hikmah Shell! */
+        "#hikmah-taskbar, #hikmah-start-menu, #hikmah-cal-flyout, #hikmah-preview-popup, "
+        "#hikmah-tb-settings, #hikmah-profile-win {\n"
+        "  background-image: none; text-shadow: none; -gtk-icon-shadow: none;\n"
+        "}\n"
+        "#hikmah-taskbar button, #hikmah-start-menu button, #hikmah-cal-flyout button, "
+        "#hikmah-preview-popup button, #hikmah-tb-settings button, #hikmah-profile-win button {\n"
+        "  background-image: none; text-shadow: none; -gtk-icon-shadow: none; outline: none;\n"
+        "}\n"
+        /* Taskbar */
         "#hikmah-taskbar { background-color: %s; border-top: 1px solid %s; color: %s; }\n"
         "#start-btn { min-width: %dpx; min-height: %dpx; padding: 0 8px; margin: 0; border-radius: 0; "
         "  background-color: transparent; border: none; border-right: 1px solid %s; box-shadow: none; }\n"
@@ -252,25 +298,24 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         ".dock-btn { min-width: %dpx; min-height: %dpx; padding: 2px 6px; margin: 2px 2px; border-radius: 3px; "
         "  background-color: transparent; border: 1px solid transparent; box-shadow: none; color: %s; }\n"
         ".dock-btn:hover { background-color: %s; border-color: %s; }\n"
-        ".dock-btn.running { background-color: %s; border: 1px solid %s; "
-        "  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22); }\n"
-        ".dock-btn.active { background-color: %s; border: 1px solid %s; "
-        "  box-shadow: inset 0 1px 0 rgba(255,255,255,0.42); }\n"
+        ".dock-btn.running { background-color: %s; border: 1px solid %s; }\n"
+        ".dock-btn.active { background-color: %s; border: 1px solid %s; }\n"
         ".dock-btn.minimized { background-color: %s; border: 1px solid %s; }\n"
         ".dock-btn.multi { border-right-width: 3px; }\n"
+        ".dock-btn.dragging { background-color: %s; border: 2px solid %s; }\n"
         ".dock-count { font-size: 9px; font-weight: 700; color: %s; }\n"
-        ".tray-clock-btn { padding: 2px 10px; margin: 0; border-radius: 0; background-color: transparent; "
+        /* Clock & Tray */
+        ".tray-clock-btn { padding: 0 10px; margin: 0; border-radius: 0; background-color: transparent; "
         "  border: none; box-shadow: none; color: %s; }\n"
         ".tray-clock-btn:hover { background-color: %s; }\n"
         ".clk-time { font-size: 11px; font-weight: 600; color: %s; }\n"
         ".clk-date { font-size: 10px; color: %s; }\n"
-        ".notif-dot { font-size: 9px; font-weight: 700; padding: 0 4px; border-radius: 8px; "
+        ".notif-dot { font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 8px; "
         "  background-color: %s; color: #ffffff; }\n"
-        /* Full-height vertical divider line touching top edge to bottom edge for Peek Desktop! */
         "#peek-desktop { min-width: 12px; padding: 0; margin: 0; border-radius: 0; "
         "  background-color: transparent; border: none; border-left: 1px solid %s; box-shadow: none; }\n"
         "#peek-desktop:hover { background-color: %s; }\n"
-        /* Live Hover Window Preview Popup */
+        /* Hover Thumbnail Preview */
         "#hikmah-preview-popup { background-color: %s; border: 1px solid %s; border-radius: 0; padding: 8px; color: %s; }\n"
         ".prev-card { background-color: %s; border: 1px solid %s; border-radius: 2px; padding: 6px; margin: 0 3px; }\n"
         ".prev-card:hover { background-color: %s; border-color: %s; }\n"
@@ -279,44 +324,66 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         "  background-color: transparent; border: none; color: %s; font-weight: 700; box-shadow: none; }\n"
         ".prev-close:hover { background-color: #d94646; color: #ffffff; }\n"
         ".prev-thumb-wrap { background-color: %s; border: 1px solid %s; padding: 2px; }\n"
-        /* Hard-Boxed Start Menu */
-        "#hikmah-start-menu { background-color: %s; border: 1px solid %s; border-radius: 0; padding: 8px; color: %s; }\n"
+        /* Start Menu (Hard-Boxed, Calm Search Bar, Clean Light/Dark) */
+        "#hikmah-start-menu { background-color: %s; border: 1px solid %s; border-radius: 0; color: %s; }\n"
         "#sm-left-pane { background-color: %s; border: 1px solid %s; border-radius: 0; }\n"
-        ".sm-prog-btn { padding: 6px 8px; margin: 1px 4px; border-radius: 2px; background-color: transparent; "
+        ".sm-sec-hdr { font-size: 10px; font-weight: 700; color: %s; padding: 4px 10px 2px 10px; }\n"
+        ".sm-muted { font-size: 11px; color: %s; padding: 4px 10px; }\n"
+        ".sm-prog-btn { padding: 5px 8px; margin: 1px 4px; border-radius: 2px; background-color: transparent; "
         "  border: 1px solid transparent; color: %s; font-size: 12px; box-shadow: none; }\n"
         ".sm-prog-btn:hover { background-color: %s; border-color: %s; }\n"
-        ".sm-all-btn { padding: 7px 10px; margin: 2px 4px; border-radius: 2px; background-color: transparent; "
+        ".az-hdr-btn { padding: 3px 10px; margin: 2px 4px; border-radius: 2px; background-color: transparent; "
+        "  border: 1px solid transparent; color: %s; font-size: 13px; font-weight: 700; box-shadow: none; }\n"
+        ".az-hdr-btn:hover { background-color: %s; }\n"
+        ".az-tile { min-height: 36px; border-radius: 2px; background-color: %s; border: 1px solid %s; "
+        "  color: %s; font-size: 13px; font-weight: 700; box-shadow: none; }\n"
+        ".az-tile.active { background-color: %s; border-color: %s; color: %s; }\n"
+        ".az-tile.active:hover { background-color: %s; color: #ffffff; border-color: %s; }\n"
+        ".sm-all-btn { padding: 6px 10px; margin: 2px 4px; border-radius: 2px; background-color: transparent; "
         "  border: 1px solid transparent; color: %s; font-size: 12px; font-weight: 600; box-shadow: none; }\n"
         ".sm-all-btn:hover { background-color: %s; }\n"
-        "#sm-search-wrap { background-color: %s; padding: 8px; }\n"
-        "#sm-search { background-color: %s; color: %s; border: 1px solid %s; border-radius: 2px; padding: 5px 8px; font-size: 12px; }\n"
-        "#sm-search:focus { border-color: %s; }\n"
-        "#sm-user-avatar { min-width: 46px; min-height: 46px; border-radius: 2px; background-color: %s; color: #ffffff; font-weight: 700; font-size: 18px; }\n"
-        ".sm-user-name { font-size: 12.5px; font-weight: 700; color: %s; }\n"
-        ".sm-place-btn { padding: 6px 10px; margin: 1px 0; border-radius: 2px; background-color: transparent; "
+        "#sm-search-wrap { background-color: %s; padding: 7px 8px; }\n"
+        /* Calm normal Search Entry — NO harsh blue ring, crisp visible placeholder! */
+        "#sm-search { background-image: none; background-color: %s; color: %s; border: 1px solid %s; "
+        "  border-radius: 2px; padding: 5px 8px; font-size: 12px; box-shadow: none; outline: none; caret-color: %s; }\n"
+        "#sm-search:focus { border-color: %s; box-shadow: none; outline: none; }\n"
+        "#sm-search placeholder { color: %s; opacity: 1; }\n"
+        /* User Card (Left Avatar + Right Name/Info) */
+        ".sm-user-btn { padding: 5px 6px; margin: 0; border-radius: 2px; background-color: transparent; "
+        "  border: 1px solid transparent; box-shadow: none; }\n"
+        ".sm-user-btn:hover { background-color: %s; border-color: %s; }\n"
+        "#sm-user-avatar { min-width: 38px; min-height: 38px; border-radius: 2px; background-color: %s; "
+        "  color: #ffffff; font-weight: 700; font-size: 16px; }\n"
+        ".sm-user-name { font-size: 13px; font-weight: 700; color: %s; }\n"
+        ".sm-user-sub  { font-size: 10px; color: %s; }\n"
+        ".sm-place-btn { padding: 5px 8px; margin: 1px 0; border-radius: 2px; background-color: transparent; "
         "  border: 1px solid transparent; color: %s; font-size: 12px; box-shadow: none; }\n"
         ".sm-place-btn:hover { background-color: %s; border-color: %s; }\n"
-        ".sm-sep { background-color: %s; min-height: 1px; margin: 4px 6px; }\n"
-        ".sd-main { padding: 5px 10px; border-radius: 0; background-color: %s; border: 1px solid %s; border-right: none; color: %s; font-size: 11.5px; font-weight: 600; box-shadow: none; }\n"
-        ".sd-arrow { padding: 5px 8px; border-radius: 0; background-color: %s; border: 1px solid %s; color: %s; font-size: 10px; box-shadow: none; }\n"
+        ".sm-sep { background-color: %s; min-height: 1px; margin: 4px 4px; }\n"
+        /* Aligned Shut down Split Button (no dark leak in Light mode!) */
+        ".sd-main { padding: 0 10px; min-height: 30px; border-radius: 0; background-color: %s; "
+        "  border: 1px solid %s; border-right: none; color: %s; font-size: 12px; font-weight: 600; box-shadow: none; }\n"
+        ".sd-arrow { padding: 0 6px; min-height: 30px; border-radius: 0; background-color: %s; "
+        "  border: 1px solid %s; color: %s; font-size: 10px; box-shadow: none; }\n"
         ".sd-main:hover, .sd-arrow:hover { background-color: %s; border-color: %s; }\n"
-        /* Calendar + Notification Center Flyout */
-        "#hikmah-cal-flyout { background-color: %s; border: 1px solid %s; border-radius: 0; padding: 12px; color: %s; }\n"
-        ".cal-big-time { font-size: 24px; font-weight: 700; color: %s; }\n"
-        ".cal-big-date { font-size: 12px; color: %s; }\n"
+        /* Calendar + Notification Center Flyout (Flush Bottom-Right) */
+        "#hikmah-cal-flyout { background-color: %s; border: 1px solid %s; border-radius: 0; color: %s; }\n"
+        ".cal-big-time { font-size: 22px; font-weight: 700; color: %s; }\n"
+        ".cal-big-date { font-size: 11.5px; color: %s; }\n"
         ".notif-pane { background-color: %s; border: 1px solid %s; padding: 8px; }\n"
-        ".notif-card { background-color: %s; border: 1px solid %s; padding: 6px 8px; margin-bottom: 6px; }\n"
+        ".notif-card { background-color: %s; border: 1px solid %s; padding: 6px 8px; margin-bottom: 5px; }\n"
         ".notif-hdr { font-size: 12px; font-weight: 700; color: %s; }\n"
         ".notif-body { font-size: 11px; color: %s; }\n"
-        "calendar { background-color: %s; color: %s; border: 1px solid %s; }\n"
+        "calendar { background-image: none; background-color: %s; color: %s; border: 1px solid %s; }\n"
         "calendar:selected { background-color: %s; color: #ffffff; }\n"
-        /* Taskbar Settings Dialog & Context Menus */
-        "#hikmah-tb-settings { background-color: %s; color: %s; }\n"
-        ".set-section { font-size: 12px; font-weight: 700; color: %s; margin-top: 6px; }\n"
-        ".set-btn { padding: 6px 12px; border-radius: 2px; background-color: %s; border: 1px solid %s; color: %s; box-shadow: none; }\n"
+        /* Taskbar Settings & Profile Windows */
+        "#hikmah-tb-settings, #hikmah-profile-win { background-color: %s; color: %s; }\n"
+        "#hikmah-tb-settings checkbutton { color: %s; }\n"
+        ".set-section { font-size: 12px; font-weight: 700; color: %s; margin-top: 4px; }\n"
+        ".set-btn { padding: 6px 10px; border-radius: 2px; background-color: %s; border: 1px solid %s; color: %s; box-shadow: none; }\n"
         ".set-btn:hover { background-color: %s; border-color: %s; }\n"
         ".set-btn.selected { background-color: %s; border-color: %s; color: #ffffff; font-weight: 700; }\n"
-        "menu { background-color: %s; color: %s; border: 1px solid %s; }\n"
+        "menu { background-image: none; background-color: %s; color: %s; border: 1px solid %s; }\n"
         "menuitem { padding: 5px 14px; color: %s; }\n"
         "menuitem:hover { background-color: %s; color: #ffffff; }\n",
         /* taskbar */
@@ -327,42 +394,47 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         run_bg, run_bdr,
         act_bg, act_bdr,
         min_bg, tb_bdr,
+        act_bg, accent,
         tb_fg,
+        /* clock & peek */
         tb_fg, hov_bg, tb_fg, tb_muted, accent,
         tb_bdr, hov_bg,
         /* preview */
-        sh_bg, bdr_str, tb_fg,
+        sh_bg, bdr_str, fg_main,
         pane_bg, bdr_sub, item_hov, accent,
-        dk ? "#e6edf3" : "#141b24",
-        dk ? "#b4c0ce" : "#374454",
-        surf_bg, bdr_sub,
+        fg_main, fg_sub, surf_bg, bdr_sub,
         /* start menu */
-        sh_bg, bdr_str, dk ? "#e6edf3" : "#141b24",
+        sh_bg, bdr_str, fg_main,
         pane_bg, bdr_sub,
-        dk ? "#e6edf3" : "#141b24", item_hov, bdr_sub,
-        dk ? "#e6edf3" : "#141b24", item_hov,
+        fg_sub, fg_sub,
+        fg_main, item_hov, bdr_sub,
+        accent, item_hov,
+        surf_bg, bdr_sub, fg_sub,
+        btn_bg, bdr_str, fg_main,
+        accent, accent,
+        fg_main, item_hov,
         surf_bg,
-        inp_bg, dk ? "#e6edf3" : "#141b24", bdr_str, accent,
-        accent, dk ? "#e6edf3" : "#141b24",
-        dk ? "#e6edf3" : "#141b24", item_hov, bdr_sub,
-        bdr_sub,
-        btn_bg, bdr_str, dk ? "#e6edf3" : "#141b24",
-        btn_bg, bdr_str, dk ? "#b4c0ce" : "#374454",
+        inp_bg, fg_main, bdr_str, fg_main,
+        bdr_str, fg_ph,
+        /* user card + places + shutdown */
+        item_hov, bdr_sub, accent, fg_main, fg_sub,
+        fg_main, item_hov, bdr_sub, bdr_sub,
+        btn_bg, bdr_str, fg_main,
+        btn_bg, bdr_str, fg_sub,
         btn_hov, accent,
-        /* calendar & notification flyout */
-        sh_bg, bdr_str, dk ? "#e6edf3" : "#141b24",
-        dk ? "#e6edf3" : "#141b24", dk ? "#9aa7b8" : "#4b5a6b",
+        /* calendar + notifications */
+        sh_bg, bdr_str, fg_main,
+        fg_main, fg_sub,
         pane_bg, bdr_sub,
         surf_bg, bdr_sub,
-        dk ? "#e6edf3" : "#141b24", dk ? "#b4c0ce" : "#4b5a6b",
-        pane_bg, dk ? "#e6edf3" : "#141b24", bdr_sub, accent,
-        /* settings & menus */
-        sh_bg, dk ? "#e6edf3" : "#141b24",
-        dk ? "#e6edf3" : "#141b24",
-        btn_bg, bdr_str, dk ? "#e6edf3" : "#141b24",
+        fg_main, fg_sub,
+        pane_bg, fg_main, bdr_sub, accent,
+        /* settings + menus */
+        sh_bg, fg_main, fg_main, fg_main,
+        btn_bg, bdr_str, fg_main,
         btn_hov, accent, accent, accent,
-        surf_bg, dk ? "#e6edf3" : "#141b24", bdr_str,
-        dk ? "#e6edf3" : "#141b24", accent
+        surf_bg, fg_main, bdr_str,
+        fg_main, accent
     );
 
     if (!sh->css_provider) {
@@ -376,6 +448,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
     }
     gtk_css_provider_load_from_data(sh->css_provider, css, -1, NULL);
     g_free(css);
+    update_settings_theme_buttons(sh);
 }
 
 /* ==================== DESKTOP APPLICATIONS SCANNER ==================== */
@@ -438,11 +511,14 @@ static void scan_desktop_dir(HikmahShell *sh, const char *dir_path) {
         if (!nodisplay && !hidden && strcmp(type, "Application") == 0 &&
             a.name[0] && a.exec[0] && !app_exists(sh, a.id)) {
             clean_exec_codes(a.exec);
+            /* Filter out XFCE internal settings/helper clutter so ONLY real user apps show! */
             a.is_settings = (strstr(a.category, "Settings") != NULL ||
                              strstr(a.category, "DesktopSettings") != NULL ||
-                             strstr(a.id, "xfce-") != NULL ||
-                             strstr(a.id, "xfwm4-") != NULL ||
-                             strstr(a.id, "xfdesktop-") != NULL);
+                             strstr(a.id, "xfce") != NULL ||
+                             strstr(a.id, "xfwm4") != NULL ||
+                             strstr(a.id, "xfdesktop") != NULL ||
+                             strcasecmp(a.id, "thunar-bulk-rename") == 0 ||
+                             strcasecmp(a.id, "thunar-settings") == 0);
             sh->apps[sh->app_count++] = a;
         }
     }
@@ -481,7 +557,6 @@ static const AppEntry *match_window_to_app(HikmahShell *sh, WnckWindow *w) {
             if (strcasecmp(a->id, inst) == 0) return a;
             if (a->wm_class[0] && strcasecmp(a->wm_class, inst) == 0) return a;
         }
-        /* Match binary basename in Exec= */
         char bin[128] = "";
         const char *sp = strchr(a->exec, ' ');
         size_t elen = sp ? (size_t)(sp - a->exec) : strlen(a->exec);
@@ -510,7 +585,6 @@ static void update_responsive_metrics(HikmahShell *sh) {
     sh->mon_w = (geo.width > 320) ? geo.width : 1280;
     sh->mon_h = (geo.height > 240) ? geo.height : 720;
 
-    /* Responsive auto-scaling by display height */
     if (sh->mon_h <= 768) {
         sh->bar_h = 38;
         sh->icon_px = 22;
@@ -525,11 +599,13 @@ static void update_responsive_metrics(HikmahShell *sh) {
 
 static void apply_x11_strut(HikmahShell *sh) {
     GdkWindow *gw = gtk_widget_get_window(sh->bar_win);
-    if (!gw) return;
-    Display *xdpy = gdk_x11_display_get_xdisplay(gdk_display_get_default());
+    GdkDisplay *gdpy = gdk_display_get_default();
+    if (!gw || !gdpy) return;
+    Display *xdpy = gdk_x11_display_get_xdisplay(gdpy);
     Window xwin = gdk_x11_window_get_xid(gw);
     if (!xdpy || !xwin) return;
 
+    gdk_x11_display_error_trap_push(gdpy);
     long strut[12] = { 0 };
     strut[3]  = sh->bar_h;
     strut[10] = sh->mon_x;
@@ -539,7 +615,8 @@ static void apply_x11_strut(HikmahShell *sh) {
     Atom a_str  = XInternAtom(xdpy, "_NET_WM_STRUT", False);
     XChangeProperty(xdpy, xwin, a_part, XA_CARDINAL, 32, PropModeReplace, (const unsigned char *)strut, 12);
     XChangeProperty(xdpy, xwin, a_str,  XA_CARDINAL, 32, PropModeReplace, (const unsigned char *)strut, 4);
-    XFlush(xdpy);
+    XSync(xdpy, False);
+    gdk_x11_display_error_trap_pop_ignored(gdpy);
 }
 
 static void position_taskbar(HikmahShell *sh) {
@@ -557,49 +634,51 @@ void hikmah_hide_popups_except(HikmahShell *sh, const char *keep) {
     if (!keep || strcmp(keep, "prev") != 0)  hide_preview_popup(sh);
 }
 
-/* ==================== REAL LIVE WINDOW THUMBNAIL CAPTURE (XComposite) ==================== */
+/* ==================== CRASH-PROOF LIVE WINDOW THUMBNAIL (100% X-TRAPPED!) ==================== */
 static GdkPixbuf *capture_window_thumbnail(HikmahShell *sh, WnckWindow *w, int max_w, int max_h) {
-    if (!w) return NULL;
-    if (sh->has_xcomposite && !wnck_window_is_minimized(w)) {
-        GdkDisplay *gdpy = gdk_display_get_default();
-        Display *xdpy = gdpy ? gdk_x11_display_get_xdisplay(gdpy) : NULL;
-        Window xid = (Window)wnck_window_get_xid(w);
-        if (xdpy && xid) {
-            gdk_x11_display_error_trap_push(gdpy);
-            XWindowAttributes attr;
-            if (XGetWindowAttributes(xdpy, xid, &attr) &&
-                attr.map_state == IsViewable && attr.width > 8 && attr.height > 8) {
-                Pixmap pm = XCompositeNameWindowPixmap(xdpy, xid);
-                int trap_err = gdk_x11_display_error_trap_pop(gdpy);
-                if (pm && trap_err == 0) {
-                    cairo_surface_t *surf = cairo_xlib_surface_create(xdpy, pm, attr.visual, attr.width, attr.height);
-                    GdkPixbuf *raw = NULL;
-                    if (surf && cairo_surface_status(surf) == CAIRO_STATUS_SUCCESS) {
-                        raw = gdk_pixbuf_get_from_surface(surf, 0, 0, attr.width, attr.height);
-                    }
-                    if (surf) cairo_surface_destroy(surf);
-                    XFreePixmap(xdpy, pm);
-                    if (raw) {
-                        double sx = (double)max_w / (double)attr.width;
-                        double sy = (double)max_h / (double)attr.height;
-                        double sc = (sx < sy) ? sx : sy;
-                        int tw = (int)(attr.width * sc);
-                        int th = (int)(attr.height * sc);
-                        if (tw < 24) tw = 24;
-                        if (th < 18) th = 18;
-                        GdkPixbuf *scaled = gdk_pixbuf_scale_simple(raw, tw, th, GDK_INTERP_BILINEAR);
-                        g_object_unref(raw);
-                        if (scaled) return scaled;
-                    }
-                    return NULL;
-                }
-                if (pm) XFreePixmap(xdpy, pm);
-                return NULL;
+    if (!w || !sh->has_xcomposite || wnck_window_is_minimized(w)) return NULL;
+
+    GdkDisplay *gdpy = gdk_display_get_default();
+    Display *xdpy = gdpy ? gdk_x11_display_get_xdisplay(gdpy) : NULL;
+    Window xid = (Window)wnck_window_get_xid(w);
+    if (!xdpy || !xid) return NULL;
+
+    GdkPixbuf *result = NULL;
+    Pixmap pm = 0;
+
+    /* Trap ALL Xlib/Cairo/XFreePixmap errors so BadPixmap/BadWindow NEVER crashes taskbar! */
+    gdk_x11_display_error_trap_push(gdpy);
+    XWindowAttributes attr;
+    if (XGetWindowAttributes(xdpy, xid, &attr) &&
+        attr.map_state == IsViewable && attr.width > 16 && attr.height > 16 && attr.visual != NULL) {
+        pm = XCompositeNameWindowPixmap(xdpy, xid);
+        XSync(xdpy, False);
+        if (pm != 0) {
+            cairo_surface_t *surf = cairo_xlib_surface_create(xdpy, pm, attr.visual, attr.width, attr.height);
+            GdkPixbuf *raw = NULL;
+            if (surf && cairo_surface_status(surf) == CAIRO_STATUS_SUCCESS) {
+                raw = gdk_pixbuf_get_from_surface(surf, 0, 0, attr.width, attr.height);
             }
-            gdk_x11_display_error_trap_pop(gdpy);
+            if (surf) cairo_surface_destroy(surf);
+            XFreePixmap(xdpy, pm);
+            XSync(xdpy, False);
+
+            if (raw) {
+                double sx = (double)max_w / (double)attr.width;
+                double sy = (double)max_h / (double)attr.height;
+                double sc = (sx < sy) ? sx : sy;
+                int tw = (int)(attr.width * sc);
+                int th = (int)(attr.height * sc);
+                if (tw < 24) tw = 24;
+                if (th < 18) th = 18;
+                result = gdk_pixbuf_scale_simple(raw, tw, th, GDK_INTERP_BILINEAR);
+                g_object_unref(raw);
+            }
         }
     }
-    return NULL;
+    XSync(xdpy, False);
+    gdk_x11_display_error_trap_pop_ignored(gdpy);
+    return result;
 }
 
 static void hide_preview_popup(HikmahShell *sh) {
@@ -614,9 +693,7 @@ static void hide_preview_popup(HikmahShell *sh) {
 static gboolean delayed_hide_preview_cb(gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     sh->preview_hide_timer = 0;
-    if (!sh->pointer_in_preview && !sh->pointer_in_dock_btn) {
-        hide_preview_popup(sh);
-    }
+    if (!sh->pointer_in_preview && !sh->pointer_in_dock_btn) hide_preview_popup(sh);
     return G_SOURCE_REMOVE;
 }
 
@@ -649,6 +726,7 @@ static TaskGroup *find_group_by_key(HikmahShell *sh, const char *key) {
 }
 
 static void show_preview_for_group(HikmahShell *sh, const char *key, GtkWidget *anchor_btn) {
+    if (sh->drag_active) return;
     TaskGroup *g = find_group_by_key(sh, key);
     if (!g || g->win_count <= 0) {
         hide_preview_popup(sh);
@@ -669,7 +747,6 @@ static void show_preview_for_group(HikmahShell *sh, const char *key, GtkWidget *
         gtk_style_context_add_class(gtk_widget_get_style_context(card), "prev-card");
         gtk_widget_set_size_request(card, 214, 162);
 
-        /* Header: mini icon + title + red Close button */
         GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
         GdkPixbuf *mini = wnck_window_get_mini_icon(w);
         GtkWidget *ic = mini ? gtk_image_new_from_pixbuf(mini) : hikmah_make_icon(g->icon_name, 16);
@@ -691,7 +768,6 @@ static void show_preview_for_group(HikmahShell *sh, const char *key, GtkWidget *
         gtk_box_pack_end(GTK_BOX(hdr), cls, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(card), hdr, FALSE, FALSE, 0);
 
-        /* Clickable live thumbnail area */
         GtkWidget *tbtn = gtk_button_new();
         gtk_button_set_relief(GTK_BUTTON(tbtn), GTK_RELIEF_NONE);
         gtk_widget_set_can_focus(tbtn, FALSE);
@@ -704,7 +780,6 @@ static void show_preview_for_group(HikmahShell *sh, const char *key, GtkWidget *
             g_object_unref(thumb);
             gtk_container_add(GTK_CONTAINER(tbtn), timg);
         } else {
-            /* Clean fallback when minimized: crisp centered large app icon + status */
             GtkWidget *fb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
             gtk_widget_set_halign(fb, GTK_ALIGN_CENTER);
             gtk_widget_set_valign(fb, GTK_ALIGN_CENTER);
@@ -719,14 +794,12 @@ static void show_preview_for_group(HikmahShell *sh, const char *key, GtkWidget *
         g_object_set_data(G_OBJECT(tbtn), "wnck-win", w);
         g_signal_connect(tbtn, "clicked", G_CALLBACK(on_prev_card_activate), sh);
         gtk_box_pack_start(GTK_BOX(card), tbtn, TRUE, TRUE, 0);
-
         gtk_box_pack_start(GTK_BOX(sh->preview_box), card, FALSE, FALSE, 0);
     }
 
     int pw = show_cnt * 224 + 16;
     int ph = 180;
     int px = sh->mon_x + 8;
-
     if (anchor_btn && gtk_widget_get_window(anchor_btn)) {
         GdkRectangle alloc;
         int ox = 0, oy = 0;
@@ -737,7 +810,7 @@ static void show_preview_for_group(HikmahShell *sh, const char *key, GtkWidget *
     if (px < sh->mon_x + 4) px = sh->mon_x + 4;
     if (px + pw > sh->mon_x + sh->mon_w - 4) px = sh->mon_x + sh->mon_w - pw - 4;
 
-    int py = sh->mon_y + sh->mon_h - sh->bar_h - ph - 4;
+    int py = sh->mon_y + sh->mon_h - sh->bar_h - ph - 2;
     snprintf(sh->preview_group_key, sizeof(sh->preview_group_key), "%.127s", key);
 
     gtk_window_resize(GTK_WINDOW(sh->preview_win), pw, ph);
@@ -748,7 +821,7 @@ static void show_preview_for_group(HikmahShell *sh, const char *key, GtkWidget *
 static gboolean delayed_show_preview_cb(gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     sh->preview_show_timer = 0;
-    if (sh->pointer_in_dock_btn && sh->pending_hover_key[0]) {
+    if (!sh->drag_active && sh->pointer_in_dock_btn && sh->pending_hover_key[0] && sh->pending_hover_btn) {
         show_preview_for_group(sh, sh->pending_hover_key, sh->pending_hover_btn);
     }
     return G_SOURCE_REMOVE;
@@ -770,7 +843,7 @@ static gboolean on_prev_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer data)
     return FALSE;
 }
 
-/* ==================== DOCKLIKE GROUPING, DRAG-SWAP & CONTEXT MENU ==================== */
+/* ==================== LIVE-SLIDE DRAG REORDERING (DIRECT POINTER) ==================== */
 static void ensure_in_order(HikmahShell *sh, const char *key) {
     for (int i = 0; i < sh->group_order_count; i++) {
         if (strcasecmp(sh->group_order[i], key) == 0) return;
@@ -780,21 +853,26 @@ static void ensure_in_order(HikmahShell *sh, const char *key) {
     }
 }
 
-static void swap_dock_items(HikmahShell *sh, const char *src_key, const char *dst_key) {
-    if (!src_key || !dst_key || strcasecmp(src_key, dst_key) == 0) return;
-    int si = -1, di = -1;
-    for (int i = 0; i < sh->group_order_count; i++) {
-        if (strcasecmp(sh->group_order[i], src_key) == 0) si = i;
-        if (strcasecmp(sh->group_order[i], dst_key) == 0) di = i;
+static void sync_group_order_from_dock_widgets(HikmahShell *sh) {
+    GList *children = gtk_container_get_children(GTK_CONTAINER(sh->dock_box));
+    char new_order[MAX_GROUPS][128];
+    int no = 0;
+    for (GList *l = children; l != NULL && no < MAX_GROUPS; l = l->next) {
+        const char *k = (const char *)g_object_get_data(G_OBJECT(l->data), "grp-key");
+        if (k && k[0]) snprintf(new_order[no++], 128, "%.127s", k);
     }
-    if (si < 0 || di < 0) return;
+    g_list_free(children);
 
-    char tmp[128];
-    strcpy(tmp, sh->group_order[si]);
-    strcpy(sh->group_order[si], sh->group_order[di]);
-    strcpy(sh->group_order[di], tmp);
+    /* Append any invisible keys previously tracked */
+    for (int i = 0; i < sh->group_order_count && no < MAX_GROUPS; i++) {
+        bool exists = false;
+        for (int j = 0; j < no; j++) if (strcasecmp(new_order[j], sh->group_order[i]) == 0) exists = true;
+        if (!exists) snprintf(new_order[no++], 128, "%.127s", sh->group_order[i]);
+    }
+    sh->group_order_count = no;
+    for (int i = 0; i < no; i++) strcpy(sh->group_order[i], new_order[i]);
 
-    /* Sync updated order into taskbar-pins.conf for pinned apps */
+    /* Sync pinned order cleanly */
     char new_pins[MAX_PINS][128];
     int np = 0;
     for (int i = 0; i < sh->group_order_count && np < MAX_PINS; i++) {
@@ -804,39 +882,71 @@ static void swap_dock_items(HikmahShell *sh, const char *src_key, const char *ds
     }
     sh->tb_pin_count = np;
     for (int i = 0; i < np; i++) strcpy(sh->tb_pins[i], new_pins[i]);
-    save_pins(sh);
-
-    hikmah_rebuild_dock(sh);
 }
 
-static void on_dock_drag_data_get(GtkWidget *w, GdkDragContext *ctx, GtkSelectionData *sel,
-                                  guint info, guint time_v, gpointer data) {
-    (void)ctx; (void)info; (void)time_v; (void)data;
-    const char *key = (const char *)g_object_get_data(G_OBJECT(w), "grp-key");
-    if (key) {
-        gtk_selection_data_set(sel, gtk_selection_data_get_target(sel), 8,
-                               (const guchar *)key, (gint)strlen(key) + 1);
-    }
-}
-
-static void on_dock_drag_data_received(GtkWidget *w, GdkDragContext *ctx, gint x, gint y,
-                                       GtkSelectionData *sel, guint info, guint time_v, gpointer data) {
-    (void)x; (void)y; (void)info;
+static gboolean on_dock_btn_motion(GtkWidget *btn, GdkEventMotion *ev, gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
-    const char *dst_key = (const char *)g_object_get_data(G_OBJECT(w), "grp-key");
-    gint len = gtk_selection_data_get_length(sel);
-    if (!sh->locked && dst_key && len > 0) {
-        const char *src_key = (const char *)gtk_selection_data_get_data(sel);
-        swap_dock_items(sh, src_key, dst_key);
-        gtk_drag_finish(ctx, TRUE, FALSE, time_v);
-    } else {
-        gtk_drag_finish(ctx, FALSE, FALSE, time_v);
+    if (!sh->drag_pressed || sh->drag_btn != btn || sh->locked) return FALSE;
+
+    if (!sh->drag_active && fabs(ev->x_root - sh->drag_start_x) > 7.0) {
+        sh->drag_active = true;
+        hide_preview_popup(sh);
+        gtk_style_context_add_class(gtk_widget_get_style_context(btn), "dragging");
     }
+
+    if (sh->drag_active && gtk_widget_get_window(sh->dock_box)) {
+        int bx = 0, by = 0;
+        gdk_window_get_origin(gtk_widget_get_window(sh->dock_box), &bx, &by);
+        int local_x = (int)ev->x_root - bx;
+
+        GList *children = gtk_container_get_children(GTK_CONTAINER(sh->dock_box));
+        int cur_idx = -1, idx = 0;
+        for (GList *l = children; l != NULL; l = l->next, idx++) {
+            if (GTK_WIDGET(l->data) == btn) { cur_idx = idx; break; }
+        }
+
+        if (cur_idx >= 0) {
+            idx = 0;
+            for (GList *l = children; l != NULL; l = l->next, idx++) {
+                GtkWidget *sib = GTK_WIDGET(l->data);
+                if (sib == btn) continue;
+                GdkRectangle alloc;
+                gtk_widget_get_allocation(sib, &alloc);
+                int mid = alloc.x + (alloc.width / 2);
+                if ((idx < cur_idx && local_x < mid) || (idx > cur_idx && local_x > mid)) {
+                    /* LIVE SLIDE! Neighbor shifts left/right immediately under cursor */
+                    gtk_box_reorder_child(GTK_BOX(sh->dock_box), btn, idx);
+                    sync_group_order_from_dock_widgets(sh);
+                    break;
+                }
+            }
+        }
+        g_list_free(children);
+    }
+    return FALSE;
 }
 
+static gboolean on_dock_btn_release(GtkWidget *btn, GdkEventButton *ev, gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    if (ev->button != 1) return FALSE;
+
+    if (sh->drag_active && sh->drag_btn == btn) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(btn), "dragging");
+        sync_group_order_from_dock_widgets(sh);
+        save_pins(sh);
+        sh->drag_just_finished = true;
+    }
+    sh->drag_pressed = false;
+    sh->drag_active = false;
+    sh->drag_btn = NULL;
+    return FALSE;
+}
+
+/* ==================== DOCK BUTTON CLICK, HOVER & RIGHT-CLICK MENU ==================== */
 static gboolean on_dock_btn_enter(GtkWidget *btn, GdkEventCrossing *ev, gpointer data) {
     (void)ev;
     HikmahShell *sh = (HikmahShell *)data;
+    if (sh->drag_active) return FALSE;
     const char *key = (const char *)g_object_get_data(G_OBJECT(btn), "grp-key");
     if (!key) return FALSE;
     TaskGroup *g = find_group_by_key(sh, key);
@@ -862,6 +972,10 @@ static gboolean on_dock_btn_leave(GtkWidget *btn, GdkEventCrossing *ev, gpointer
 
 static void on_dock_btn_clicked(GtkWidget *btn, gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
+    if (sh->drag_just_finished) {
+        sh->drag_just_finished = false;
+        return;
+    }
     const char *key = (const char *)g_object_get_data(G_OBJECT(btn), "grp-key");
     if (!key) return;
     hikmah_hide_popups_except(sh, NULL);
@@ -870,7 +984,10 @@ static void on_dock_btn_clicked(GtkWidget *btn, gpointer data) {
     if (!g) return;
 
     if (g->win_count == 0) {
-        if (g->exec_cmd[0]) hikmah_spawn_detached(g->exec_cmd);
+        if (g->exec_cmd[0]) {
+            hikmah_startmenu_record_launch(sh, g->key);
+            hikmah_spawn_detached(g->exec_cmd);
+        }
         return;
     }
 
@@ -885,12 +1002,9 @@ static void on_dock_btn_clicked(GtkWidget *btn, gpointer data) {
         }
         return;
     }
-
-    /* Multiple windows: show live preview cards immediately to pick, or cycle */
     show_preview_for_group(sh, key, btn);
 }
 
-/* Context Menu Actions for Dock Buttons */
 static void on_ctx_switch_win(GtkWidget *mi, gpointer data) {
     (void)data;
     WnckWindow *w = (WnckWindow *)g_object_get_data(G_OBJECT(mi), "wnck-win");
@@ -916,9 +1030,7 @@ static void on_ctx_close_all(GtkWidget *mi, gpointer data) {
     const char *key = (const char *)g_object_get_data(G_OBJECT(mi), "grp-key");
     TaskGroup *g = key ? find_group_by_key(sh, key) : NULL;
     if (!g) return;
-    for (int i = 0; i < g->win_count; i++) {
-        wnck_window_close(g->wins[i], 0);
-    }
+    for (int i = 0; i < g->win_count; i++) wnck_window_close(g->wins[i], 0);
 }
 
 static void on_ctx_end_task(GtkWidget *mi, gpointer data) {
@@ -926,20 +1038,24 @@ static void on_ctx_end_task(GtkWidget *mi, gpointer data) {
     const char *key = (const char *)g_object_get_data(G_OBJECT(mi), "grp-key");
     TaskGroup *g = key ? find_group_by_key(sh, key) : NULL;
     if (!g) return;
+
+    pid_t self_pid = getpid();
     int killed_pids[MAX_GROUP_WINS];
     int kp = 0;
     for (int i = 0; i < g->win_count; i++) {
         int pid = wnck_window_get_pid(g->wins[i]);
-        if (pid > 1) {
-            bool seen = false;
-            for (int j = 0; j < kp; j++) if (killed_pids[j] == pid) seen = true;
-            if (!seen && kp < MAX_GROUP_WINS) {
-                killed_pids[kp++] = pid;
-                kill((pid_t)pid, SIGTERM);
-            }
+        /* SAFETY GUARD: NEVER kill hikmah-taskbar itself (e.g. Taskbar Settings window)! */
+        if (pid <= 1 || (pid_t)pid == self_pid) {
+            wnck_window_close(g->wins[i], 0);
+            continue;
+        }
+        bool seen = false;
+        for (int j = 0; j < kp; j++) if (killed_pids[j] == pid) seen = true;
+        if (!seen && kp < MAX_GROUP_WINS) {
+            killed_pids[kp++] = pid;
+            kill((pid_t)pid, SIGTERM);
         }
     }
-    /* Hard kill fallback if process ignores SIGTERM */
     for (int j = 0; j < kp; j++) {
         char cmd[96];
         snprintf(cmd, sizeof(cmd), "sleep 0.4; kill -9 %d 2>/dev/null || true", killed_pids[j]);
@@ -947,18 +1063,29 @@ static void on_ctx_end_task(GtkWidget *mi, gpointer data) {
     }
 }
 
-static gboolean on_dock_btn_rclick(GtkWidget *btn, GdkEventButton *ev, gpointer data) {
+static gboolean on_dock_btn_press(GtkWidget *btn, GdkEventButton *ev, gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
+    const char *key = (const char *)g_object_get_data(G_OBJECT(btn), "grp-key");
+    if (!key) return FALSE;
+
+    if (ev->button == 1) {
+        sh->drag_pressed = true;
+        sh->drag_active = false;
+        sh->drag_just_finished = false;
+        sh->drag_start_x = ev->x_root;
+        sh->drag_btn = btn;
+        snprintf(sh->drag_key, sizeof(sh->drag_key), "%.127s", key);
+        return FALSE;
+    }
+
     if (ev->button != 3) return FALSE;
 
-    const char *key = (const char *)g_object_get_data(G_OBJECT(btn), "grp-key");
-    TaskGroup *g = key ? find_group_by_key(sh, key) : NULL;
+    TaskGroup *g = find_group_by_key(sh, key);
     if (!g) return FALSE;
 
     hide_preview_popup(sh);
     GtkWidget *menu = gtk_menu_new();
 
-    /* 1. List all currently open windows for instant switching */
     if (g->win_count > 0) {
         for (int i = 0; i < g->win_count; i++) {
             const char *wn = wnck_window_get_name(g->wins[i]);
@@ -972,7 +1099,6 @@ static gboolean on_dock_btn_rclick(GtkWidget *btn, GdkEventButton *ev, gpointer 
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     }
 
-    /* 2. Launch New Window */
     if (g->exec_cmd[0]) {
         char new_lbl[160];
         snprintf(new_lbl, sizeof(new_lbl), "%s (New Window)", g->display_name);
@@ -982,7 +1108,6 @@ static gboolean on_dock_btn_rclick(GtkWidget *btn, GdkEventButton *ev, gpointer 
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_new);
     }
 
-    /* 3. Pin / Unpin from Taskbar — works on ANY open or pinned app! */
     GtkWidget *mi_pin = gtk_menu_item_new_with_label(
         g->pinned ? "Unpin from Taskbar" : "Pin to Taskbar"
     );
@@ -990,7 +1115,6 @@ static gboolean on_dock_btn_rclick(GtkWidget *btn, GdkEventButton *ev, gpointer 
     g_signal_connect(mi_pin, "activate", G_CALLBACK(on_ctx_pin_toggle), sh);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_pin);
 
-    /* 4. Close All + End Task (when running) */
     if (g->win_count > 0) {
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
 
@@ -1005,16 +1129,20 @@ static gboolean on_dock_btn_rclick(GtkWidget *btn, GdkEventButton *ev, gpointer 
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_et);
     }
 
-    g_signal_connect_swapped(menu, "deactivate", G_CALLBACK(gtk_widget_destroy), menu);
+    g_signal_connect(menu, "deactivate", G_CALLBACK(on_generic_menu_deactivate), NULL);
     gtk_widget_show_all(menu);
     gtk_menu_popup_at_pointer(GTK_MENU(menu), (const GdkEvent *)ev);
     return TRUE;
 }
 
-void hikmah_rebuild_dock(HikmahShell *sh) {
-    if (!sh->dock_box) return;
+static void hikmah_rebuild_dock_now(HikmahShell *sh) {
+    if (!sh->dock_box || sh->drag_active) return;
 
-    /* 1. Build fresh TaskGroup array: start with pinned apps in order */
+    /* Clear dangling hover widget pointers before destroying dock children! */
+    if (sh->preview_show_timer) { g_source_remove(sh->preview_show_timer); sh->preview_show_timer = 0; }
+    sh->pending_hover_btn = NULL;
+    sh->pending_hover_key[0] = 0;
+
     TaskGroup temp[MAX_GROUPS];
     int tcnt = 0;
 
@@ -1037,7 +1165,6 @@ void hikmah_rebuild_dock(HikmahShell *sh) {
         ensure_in_order(sh, g->key);
     }
 
-    /* 2. Merge live WnckWindows into matching pinned or new unpinned groups */
     WnckWindow *active = sh->wnck_screen ? wnck_screen_get_active_window(sh->wnck_screen) : NULL;
     GList *wins = sh->wnck_screen ? wnck_screen_get_windows(sh->wnck_screen) : NULL;
 
@@ -1075,7 +1202,6 @@ void hikmah_rebuild_dock(HikmahShell *sh) {
             } else {
                 const char *wn = wnck_window_get_name(w);
                 snprintf(g->display_name, sizeof(g->display_name), "%.127s", (wn && wn[0]) ? wn : gkey);
-                /* Allow launching executable by lowercase class name if present in PATH */
                 snprintf(g->exec_cmd, sizeof(g->exec_cmd), "%.127s", gkey);
                 snprintf(g->icon_name, sizeof(g->icon_name), "%.127s", gkey);
             }
@@ -1089,7 +1215,6 @@ void hikmah_rebuild_dock(HikmahShell *sh) {
         }
     }
 
-    /* 3. Sort groups cleanly according to sh->group_order (preserves user drag-swaps!) */
     sh->group_count = 0;
     for (int oi = 0; oi < sh->group_order_count && sh->group_count < MAX_GROUPS; oi++) {
         for (int ti = 0; ti < tcnt; ti++) {
@@ -1100,7 +1225,6 @@ void hikmah_rebuild_dock(HikmahShell *sh) {
         }
     }
 
-    /* 4. Rebuild Dock GTK Buttons */
     GList *old = gtk_container_get_children(GTK_CONTAINER(sh->dock_box));
     for (GList *l = old; l != NULL; l = l->next) gtk_widget_destroy(GTK_WIDGET(l->data));
     g_list_free(old);
@@ -1111,7 +1235,9 @@ void hikmah_rebuild_dock(HikmahShell *sh) {
         gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
         gtk_widget_set_can_focus(btn, FALSE);
         gtk_widget_set_tooltip_text(btn, g->display_name);
-        gtk_widget_add_events(btn, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
+        gtk_widget_add_events(btn,
+            GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK |
+            GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
 
         GtkStyleContext *sc = gtk_widget_get_style_context(btn);
         gtk_style_context_add_class(sc, "dock-btn");
@@ -1125,7 +1251,6 @@ void hikmah_rebuild_dock(HikmahShell *sh) {
         GtkWidget *content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         gtk_widget_set_halign(content, GTK_ALIGN_CENTER);
 
-        /* Prefer crisp .desktop icon, fallback to WnckWindow icon for unknown apps */
         GtkWidget *ic = NULL;
         if (hikmah_find_app_by_id(sh, g->key) != NULL) {
             ic = hikmah_make_icon(g->icon_name, sh->icon_px);
@@ -1150,18 +1275,12 @@ void hikmah_rebuild_dock(HikmahShell *sh) {
         gtk_container_add(GTK_CONTAINER(btn), content);
 
         g_object_set_data_full(G_OBJECT(btn), "grp-key", g_strdup(g->key), g_free);
-        g_signal_connect(btn, "clicked",            G_CALLBACK(on_dock_btn_clicked), sh);
-        g_signal_connect(btn, "button-press-event", G_CALLBACK(on_dock_btn_rclick), sh);
-        g_signal_connect(btn, "enter-notify-event", G_CALLBACK(on_dock_btn_enter), sh);
-        g_signal_connect(btn, "leave-notify-event", G_CALLBACK(on_dock_btn_leave), sh);
-
-        /* Taskbar-only Drag-to-Reorder Swap (disabled if taskbar is locked) */
-        if (!sh->locked) {
-            gtk_drag_source_set(btn, GDK_BUTTON1_MASK, DOCK_DND_TARGETS, 1, GDK_ACTION_MOVE);
-            gtk_drag_dest_set(btn, GTK_DEST_DEFAULT_ALL, DOCK_DND_TARGETS, 1, GDK_ACTION_MOVE);
-            g_signal_connect(btn, "drag-data-get",      G_CALLBACK(on_dock_drag_data_get), sh);
-            g_signal_connect(btn, "drag-data-received", G_CALLBACK(on_dock_drag_data_received), sh);
-        }
+        g_signal_connect(btn, "clicked",              G_CALLBACK(on_dock_btn_clicked), sh);
+        g_signal_connect(btn, "button-press-event",   G_CALLBACK(on_dock_btn_press), sh);
+        g_signal_connect(btn, "motion-notify-event",  G_CALLBACK(on_dock_btn_motion), sh);
+        g_signal_connect(btn, "button-release-event", G_CALLBACK(on_dock_btn_release), sh);
+        g_signal_connect(btn, "enter-notify-event",   G_CALLBACK(on_dock_btn_enter), sh);
+        g_signal_connect(btn, "leave-notify-event",   G_CALLBACK(on_dock_btn_leave), sh);
 
         gtk_box_pack_start(GTK_BOX(sh->dock_box), btn, FALSE, FALSE, 0);
     }
@@ -1169,7 +1288,20 @@ void hikmah_rebuild_dock(HikmahShell *sh) {
     gtk_widget_show_all(sh->dock_box);
 }
 
-/* ==================== CALENDAR + NOTIFICATION CENTER FLYOUT (WITH DBUS) ==================== */
+static gboolean rebuild_dock_idle_cb(gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    sh->rebuild_idle_id = 0;
+    hikmah_rebuild_dock_now(sh);
+    return G_SOURCE_REMOVE;
+}
+
+void hikmah_schedule_rebuild_dock(HikmahShell *sh) {
+    if (sh->rebuild_idle_id == 0) {
+        sh->rebuild_idle_id = g_idle_add(rebuild_dock_idle_cb, sh);
+    }
+}
+
+/* ==================== FLUSH CALENDAR + NOTIFICATION CENTER FLYOUT ==================== */
 static void update_notif_badge(HikmahShell *sh) {
     if (!sh->notif_badge_lbl) return;
     if (sh->notif_count > 0 && !sh->dnd_enabled) {
@@ -1263,14 +1395,12 @@ static void rebuild_notif_list_ui(HikmahShell *sh) {
                 gtk_style_context_add_class(gtk_widget_get_style_context(blbl), "notif-body");
                 gtk_box_pack_start(GTK_BOX(card), blbl, FALSE, FALSE, 0);
             }
-
             gtk_box_pack_start(GTK_BOX(sh->notif_list_box), card, FALSE, FALSE, 0);
         }
     }
     gtk_widget_show_all(sh->notif_list_box);
 }
 
-/* Lightweight DBus org.freedesktop.Notifications Server (catches notify-send & apps!) */
 static const gchar NOTIF_INTROSPECT_XML[] =
     "<node>"
     "  <interface name='org.freedesktop.Notifications'>"
@@ -1362,6 +1492,14 @@ static void hide_calendar_flyout(HikmahShell *sh) {
     }
 }
 
+static gboolean cal_reposition_idle(gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    if (sh->cal_win && gtk_widget_get_visible(sh->cal_win)) {
+        gtk_window_move(GTK_WINDOW(sh->cal_win), sh->cal_target_x, sh->cal_target_y);
+    }
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean on_cal_focus_out(GtkWidget *w, GdkEventFocus *ev, gpointer data) {
     (void)w; (void)ev;
     hide_calendar_flyout((HikmahShell *)data);
@@ -1382,13 +1520,18 @@ static void on_clock_clicked(GtkWidget *btn, gpointer data) {
 
     hikmah_hide_popups_except(sh, "cal");
     rebuild_notif_list_ui(sh);
-    int cw = 540, ch = 310;
-    if (cw > sh->mon_w - 16) cw = sh->mon_w - 16;
+
+    int cw = 520, ch = 296;
+    if (cw > sh->mon_w - 8) cw = sh->mon_w - 8;
+    sh->cal_target_x = sh->mon_x + sh->mon_w - cw;
+    sh->cal_target_y = sh->mon_y + sh->mon_h - sh->bar_h - ch;
+
+    gtk_widget_set_size_request(sh->cal_win, cw, ch);
     gtk_window_resize(GTK_WINDOW(sh->cal_win), cw, ch);
-    gtk_window_move(GTK_WINDOW(sh->cal_win),
-        sh->mon_x + sh->mon_w - cw,
-        sh->mon_y + sh->mon_h - sh->bar_h - ch);
+    gtk_window_move(GTK_WINDOW(sh->cal_win), sh->cal_target_x, sh->cal_target_y);
     gtk_widget_show_all(sh->cal_win);
+    gtk_window_move(GTK_WINDOW(sh->cal_win), sh->cal_target_x, sh->cal_target_y);
+    g_idle_add(cal_reposition_idle, sh);
     gtk_window_present(GTK_WINDOW(sh->cal_win));
 }
 
@@ -1413,7 +1556,7 @@ static gboolean update_clock_cb(gpointer data) {
     return G_SOURCE_CONTINUE;
 }
 
-/* ==================== PEEK DESKTOP STRIP (HOVER PEEK + CLICK TOGGLE) ==================== */
+/* ==================== PEEK DESKTOP STRIP ==================== */
 static gboolean peek_hover_timeout_cb(gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     sh->peek_hover_timer = 0;
@@ -1453,7 +1596,6 @@ static void on_peek_clicked(GtkWidget *btn, gpointer data) {
     if (!sh->wnck_screen) return;
 
     if (sh->peek_hover_active) {
-        /* Commit the hover peek into permanent Show Desktop */
         sh->peek_hover_active = false;
     } else {
         gboolean showing = wnck_screen_get_showing_desktop(sh->wnck_screen);
@@ -1461,7 +1603,58 @@ static void on_peek_clicked(GtkWidget *btn, gpointer data) {
     }
 }
 
-/* ==================== TASKBAR SETTINGS WINDOW (LIGHT/DARK + COLOR PICKER) ==================== */
+/* ==================== USER PROFILE DIALOG & TASKBAR SETTINGS ==================== */
+static void on_profile_destroyed(GtkWidget *w, gpointer data) {
+    (void)w;
+    ((HikmahShell *)data)->profile_win = NULL;
+}
+
+void hikmah_open_user_profile(HikmahShell *sh) {
+    if (sh->profile_win) { gtk_window_present(GTK_WINDOW(sh->profile_win)); return; }
+    GtkWidget *win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    sh->profile_win = win;
+    gtk_widget_set_name(win, "hikmah-profile-win");
+    gtk_window_set_title(GTK_WINDOW(win), "User Account");
+    gtk_window_set_default_size(GTK_WINDOW(win), 340, 210);
+    gtk_window_set_resizable(GTK_WINDOW(win), FALSE);
+    g_signal_connect(win, "destroy", G_CALLBACK(on_profile_destroyed), sh);
+
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_container_set_border_width(GTK_CONTAINER(root), 16);
+    gtk_container_add(GTK_CONTAINER(win), root);
+
+    GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    char init_c[2] = { (char)toupper((unsigned char)sh->user_name[0]), 0 };
+    GtkWidget *av = gtk_label_new(init_c);
+    gtk_widget_set_name(av, "sm-user-avatar");
+    GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    GtkWidget *nl = gtk_label_new(sh->user_name);
+    gtk_label_set_xalign(GTK_LABEL(nl), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(nl), "sm-user-name");
+    GtkWidget *sl = gtk_label_new("Administrator • Hikmah OS 2.0 (Zahida)");
+    gtk_label_set_xalign(GTK_LABEL(sl), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sl), "sm-user-sub");
+    gtk_box_pack_start(GTK_BOX(col), nl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(col), sl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hdr), av, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hdr), col, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(root), hdr, FALSE, FALSE, 0);
+
+    char hinfo[640];
+    snprintf(hinfo, sizeof(hinfo), "Home Directory: %s\nPrivacy Mode: Private (chmod 700)", sh->home_dir);
+    GtkWidget *il = gtk_label_new(hinfo);
+    gtk_label_set_xalign(GTK_LABEL(il), 0.0f);
+    gtk_box_pack_start(GTK_BOX(root), il, FALSE, FALSE, 4);
+
+    GtkWidget *pbtn = gtk_button_new_with_label("Change Password (via Markaz)");
+    gtk_style_context_add_class(gtk_widget_get_style_context(pbtn), "set-btn");
+    g_signal_connect_swapped(pbtn, "clicked", G_CALLBACK(hikmah_spawn_detached),
+                             "/usr/bin/markaz -T 'Change Password' -e 'passwd; echo \"Done. Press Enter...\"; read'");
+    gtk_box_pack_end(GTK_BOX(root), pbtn, FALSE, FALSE, 0);
+
+    gtk_widget_show_all(win);
+}
+
 static void on_set_dark(GtkWidget *btn, gpointer data) {
     (void)btn;
     HikmahShell *sh = (HikmahShell *)data;
@@ -1482,9 +1675,8 @@ static void on_set_swatch(GtkWidget *btn, gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     const char *hex = (const char *)g_object_get_data(G_OBJECT(btn), "swatch-hex");
     if (!hex) return;
-    if (strcmp(hex, "auto") == 0) {
-        sh->use_custom_color = false;
-    } else {
+    if (strcmp(hex, "auto") == 0) sh->use_custom_color = false;
+    else {
         sh->use_custom_color = true;
         snprintf(sh->custom_color, sizeof(sh->custom_color), "%.15s", hex);
     }
@@ -1507,7 +1699,6 @@ static void on_set_lock_toggled(GtkToggleButton *tb, gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     sh->locked = (gtk_toggle_button_get_active(tb) != FALSE);
     hikmah_save_config(sh);
-    hikmah_rebuild_dock(sh);
 }
 
 static void on_set_peek_toggled(GtkToggleButton *tb, gpointer data) {
@@ -1518,19 +1709,19 @@ static void on_set_peek_toggled(GtkToggleButton *tb, gpointer data) {
 
 static void on_settings_destroyed(GtkWidget *w, gpointer data) {
     (void)w;
-    ((HikmahShell *)data)->settings_win = NULL;
+    HikmahShell *sh = (HikmahShell *)data;
+    sh->settings_win = NULL;
+    sh->set_dark_btn = NULL;
+    sh->set_light_btn = NULL;
 }
 
 void hikmah_open_taskbar_settings(HikmahShell *sh) {
-    if (sh->settings_win) {
-        gtk_window_present(GTK_WINDOW(sh->settings_win));
-        return;
-    }
+    if (sh->settings_win) { gtk_window_present(GTK_WINDOW(sh->settings_win)); return; }
     GtkWidget *win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     sh->settings_win = win;
     gtk_widget_set_name(win, "hikmah-tb-settings");
     gtk_window_set_title(GTK_WINDOW(win), "Taskbar Settings");
-    gtk_window_set_default_size(GTK_WINDOW(win), 420, 320);
+    gtk_window_set_default_size(GTK_WINDOW(win), 430, 320);
     gtk_window_set_resizable(GTK_WINDOW(win), FALSE);
     g_signal_connect(win, "destroy", G_CALLBACK(on_settings_destroyed), sh);
 
@@ -1538,24 +1729,22 @@ void hikmah_open_taskbar_settings(HikmahShell *sh) {
     gtk_container_set_border_width(GTK_CONTAINER(root), 16);
     gtk_container_add(GTK_CONTAINER(win), root);
 
-    /* Section 1: Theme Mode (Dark / Light) */
     GtkWidget *l1 = gtk_label_new("Taskbar & Start Menu Theme");
     gtk_label_set_xalign(GTK_LABEL(l1), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(l1), "set-section");
     gtk_box_pack_start(GTK_BOX(root), l1, FALSE, FALSE, 0);
 
     GtkWidget *trow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    GtkWidget *b_dark  = gtk_button_new_with_label("Dark Theme");
-    GtkWidget *b_light = gtk_button_new_with_label("Light Theme");
-    gtk_style_context_add_class(gtk_widget_get_style_context(b_dark),  "set-btn");
-    gtk_style_context_add_class(gtk_widget_get_style_context(b_light), "set-btn");
-    g_signal_connect(b_dark,  "clicked", G_CALLBACK(on_set_dark),  sh);
-    g_signal_connect(b_light, "clicked", G_CALLBACK(on_set_light), sh);
-    gtk_box_pack_start(GTK_BOX(trow), b_dark,  TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(trow), b_light, TRUE, TRUE, 0);
+    sh->set_dark_btn  = gtk_button_new_with_label("Dark Theme");
+    sh->set_light_btn = gtk_button_new_with_label("Light Theme");
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->set_dark_btn),  "set-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->set_light_btn), "set-btn");
+    g_signal_connect(sh->set_dark_btn,  "clicked", G_CALLBACK(on_set_dark),  sh);
+    g_signal_connect(sh->set_light_btn, "clicked", G_CALLBACK(on_set_light), sh);
+    gtk_box_pack_start(GTK_BOX(trow), sh->set_dark_btn,  TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(trow), sh->set_light_btn, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(root), trow, FALSE, FALSE, 0);
 
-    /* Section 2: Custom Taskbar Color */
     GtkWidget *l2 = gtk_label_new("Taskbar Color");
     gtk_label_set_xalign(GTK_LABEL(l2), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(l2), "set-section");
@@ -1590,13 +1779,12 @@ void hikmah_open_taskbar_settings(HikmahShell *sh) {
     gtk_box_pack_end(GTK_BOX(crow), cbtn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), crow, FALSE, FALSE, 0);
 
-    /* Section 3: Behavior */
     GtkWidget *l3 = gtk_label_new("Behavior");
     gtk_label_set_xalign(GTK_LABEL(l3), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(l3), "set-section");
     gtk_box_pack_start(GTK_BOX(root), l3, FALSE, FALSE, 0);
 
-    GtkWidget *chk_lock = gtk_check_button_new_with_label("Lock taskbar (disable icon drag-reordering)");
+    GtkWidget *chk_lock = gtk_check_button_new_with_label("Lock taskbar (disable live drag-reordering)");
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(chk_lock), sh->locked);
     g_signal_connect(chk_lock, "toggled", G_CALLBACK(on_set_lock_toggled), sh);
     gtk_box_pack_start(GTK_BOX(root), chk_lock, FALSE, FALSE, 0);
@@ -1606,10 +1794,11 @@ void hikmah_open_taskbar_settings(HikmahShell *sh) {
     g_signal_connect(chk_peek, "toggled", G_CALLBACK(on_set_peek_toggled), sh);
     gtk_box_pack_start(GTK_BOX(root), chk_peek, FALSE, FALSE, 0);
 
+    update_settings_theme_buttons(sh);
     gtk_widget_show_all(win);
 }
 
-/* ==================== EMPTY TASKBAR RIGHT-CLICK CONTEXT MENU ==================== */
+/* ==================== EMPTY TASKBAR RIGHT-CLICK MENU ==================== */
 static void on_tb_ctx_settings(GtkWidget *m, gpointer data) {
     (void)m;
     hikmah_open_taskbar_settings((HikmahShell *)data);
@@ -1620,7 +1809,6 @@ static void on_tb_ctx_lock(GtkWidget *m, gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     sh->locked = !sh->locked;
     hikmah_save_config(sh);
-    hikmah_rebuild_dock(sh);
 }
 
 static void on_tb_ctx_show_desk(GtkWidget *m, gpointer data) {
@@ -1657,7 +1845,7 @@ static gboolean on_empty_bar_rclick(GtkWidget *w, GdkEventButton *ev, gpointer d
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), m_mrk);
 
-    g_signal_connect_swapped(menu, "deactivate", G_CALLBACK(gtk_widget_destroy), menu);
+    g_signal_connect(menu, "deactivate", G_CALLBACK(on_generic_menu_deactivate), NULL);
     gtk_widget_show_all(menu);
     gtk_menu_popup_at_pointer(GTK_MENU(menu), (const GdkEvent *)ev);
     return TRUE;
@@ -1666,12 +1854,12 @@ static gboolean on_empty_bar_rclick(GtkWidget *w, GdkEventButton *ev, gpointer d
 /* ==================== WNCK & UI CONSTRUCTION ==================== */
 static void on_wnck_win_changed(WnckWindow *w, gpointer data) {
     (void)w;
-    hikmah_rebuild_dock((HikmahShell *)data);
+    hikmah_schedule_rebuild_dock((HikmahShell *)data);
 }
 
 static void on_wnck_state_changed(WnckWindow *w, guint m, guint s, gpointer data) {
     (void)w; (void)m; (void)s;
-    hikmah_rebuild_dock((HikmahShell *)data);
+    hikmah_schedule_rebuild_dock((HikmahShell *)data);
 }
 
 static void on_wnck_opened(WnckScreen *scr, WnckWindow *w, gpointer data) {
@@ -1680,19 +1868,19 @@ static void on_wnck_opened(WnckScreen *scr, WnckWindow *w, gpointer data) {
     g_signal_connect(w, "name-changed",  G_CALLBACK(on_wnck_win_changed), sh);
     g_signal_connect(w, "icon-changed",  G_CALLBACK(on_wnck_win_changed), sh);
     g_signal_connect(w, "state-changed", G_CALLBACK(on_wnck_state_changed), sh);
-    hikmah_rebuild_dock(sh);
+    hikmah_schedule_rebuild_dock(sh);
 }
 
 static void on_wnck_closed(WnckScreen *scr, WnckWindow *w, gpointer data) {
     (void)scr; (void)w;
     HikmahShell *sh = (HikmahShell *)data;
     hide_preview_popup(sh);
-    hikmah_rebuild_dock(sh);
+    hikmah_schedule_rebuild_dock(sh);
 }
 
 static void on_wnck_active(WnckScreen *scr, WnckWindow *prev, gpointer data) {
     (void)scr; (void)prev;
-    hikmah_rebuild_dock((HikmahShell *)data);
+    hikmah_schedule_rebuild_dock((HikmahShell *)data);
 }
 
 static void on_start_clicked(GtkWidget *b, gpointer data) {
@@ -1709,7 +1897,7 @@ static void on_screen_resized(GdkScreen *scr, gpointer data) {
     (void)scr;
     HikmahShell *sh = (HikmahShell *)data;
     position_taskbar(sh);
-    hikmah_rebuild_dock(sh);
+    hikmah_schedule_rebuild_dock(sh);
 }
 
 static gboolean on_sigusr1(gpointer data) {
@@ -1743,7 +1931,8 @@ static void build_calendar_flyout(HikmahShell *sh) {
     sh->cal_win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(sh->cal_win, "hikmah-cal-flyout");
     gtk_window_set_decorated(GTK_WINDOW(sh->cal_win), FALSE);
-    gtk_window_set_type_hint(GTK_WINDOW(sh->cal_win), GDK_WINDOW_TYPE_HINT_DIALOG);
+    gtk_window_set_type_hint(GTK_WINDOW(sh->cal_win), GDK_WINDOW_TYPE_HINT_POPUP_MENU);
+    gtk_window_set_gravity(GTK_WINDOW(sh->cal_win), GDK_GRAVITY_SOUTH_EAST);
     gtk_window_set_skip_taskbar_hint(GTK_WINDOW(sh->cal_win), TRUE);
     gtk_window_set_skip_pager_hint(GTK_WINDOW(sh->cal_win), TRUE);
     gtk_window_set_keep_above(GTK_WINDOW(sh->cal_win), TRUE);
@@ -1752,12 +1941,13 @@ static void build_calendar_flyout(HikmahShell *sh) {
     g_signal_connect(sh->cal_win, "focus-out-event", G_CALLBACK(on_cal_focus_out), sh);
     g_signal_connect(sh->cal_win, "key-press-event", G_CALLBACK(on_cal_key), sh);
 
-    GtkWidget *split = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    GtkWidget *split = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_container_set_border_width(GTK_CONTAINER(split), 10);
     gtk_container_add(GTK_CONTAINER(sh->cal_win), split);
 
-    /* Left Column: Notification Center (GNOME / Win11 Style) */
+    /* Left Column: Notification Center */
     GtkWidget *nleft = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_size_request(nleft, 250, -1);
+    gtk_widget_set_size_request(nleft, 236, -1);
     gtk_style_context_add_class(gtk_widget_get_style_context(nleft), "notif-pane");
 
     GtkWidget *nhdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
@@ -1792,7 +1982,7 @@ static void build_calendar_flyout(HikmahShell *sh) {
     gtk_box_pack_start(GTK_BOX(split), nleft, TRUE, TRUE, 0);
 
     /* Right Column: Big Live Clock + Date + Calendar */
-    GtkWidget *cright = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    GtkWidget *cright = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     sh->cal_big_time = gtk_label_new("12:00:00 PM");
     gtk_label_set_xalign(GTK_LABEL(sh->cal_big_time), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(sh->cal_big_time), "cal-big-time");
@@ -1824,7 +2014,6 @@ static void build_taskbar_window(HikmahShell *sh) {
     g_signal_connect(sh->bar_win, "realize", G_CALLBACK(on_bar_realize), sh);
     g_signal_connect(sh->bar_win, "destroy", G_CALLBACK(gtk_main_quit), NULL);
 
-    /* EventBox catches right-clicks on empty taskbar space for Taskbar Settings! */
     GtkWidget *evbox = gtk_event_box_new();
     gtk_widget_add_events(evbox, GDK_BUTTON_PRESS_MASK);
     g_signal_connect(evbox, "button-press-event", G_CALLBACK(on_empty_bar_rclick), sh);
@@ -1843,14 +2032,14 @@ static void build_taskbar_window(HikmahShell *sh) {
     g_signal_connect(sh->start_btn, "clicked", G_CALLBACK(on_start_clicked), sh);
     gtk_box_pack_start(GTK_BOX(sh->bar_root), sh->start_btn, FALSE, FALSE, 0);
 
-    /* 2. Docklike App Area (Merged Pinned + Running with Win7 Glass-Box & Drag-Swap) */
+    /* 2. Docklike App Area (Live-Slide Drag Reorder + Win7 Box Frame) */
     GtkWidget *dscroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(dscroll), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
     sh->dock_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
     gtk_container_add(GTK_CONTAINER(dscroll), sh->dock_box);
     gtk_box_pack_start(GTK_BOX(sh->bar_root), dscroll, TRUE, TRUE, 4);
 
-    /* 3. Right Side: Clock/Calendar/Notifications + Full-Height Peek Desktop Strip */
+    /* 3. Right Side: Centered Clock/Date + Notification Dot + Full-Height Peek Strip */
     GtkWidget *tray = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_box_pack_end(GTK_BOX(sh->bar_root), tray, FALSE, FALSE, 0);
 
@@ -1861,25 +2050,29 @@ static void build_taskbar_window(HikmahShell *sh) {
     gtk_style_context_add_class(gtk_widget_get_style_context(clk_btn), "tray-clock-btn");
 
     GtkWidget *clk_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    GtkWidget *clk_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    sh->clk_time_lbl = gtk_label_new("12:00 PM");
-    sh->clk_date_lbl = gtk_label_new("12-12-2026");
-    gtk_style_context_add_class(gtk_widget_get_style_context(sh->clk_time_lbl), "clk-time");
-    gtk_style_context_add_class(gtk_widget_get_style_context(sh->clk_date_lbl), "clk-date");
-    gtk_box_pack_start(GTK_BOX(clk_col), sh->clk_time_lbl, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(clk_col), sh->clk_date_lbl, FALSE, FALSE, 0);
+    gtk_widget_set_valign(clk_row, GTK_ALIGN_CENTER);
 
     sh->notif_badge_lbl = gtk_label_new("");
     gtk_style_context_add_class(gtk_widget_get_style_context(sh->notif_badge_lbl), "notif-dot");
     gtk_widget_set_valign(sh->notif_badge_lbl, GTK_ALIGN_CENTER);
 
-    gtk_box_pack_start(GTK_BOX(clk_row), clk_col, FALSE, FALSE, 0);
+    GtkWidget *clk_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_valign(clk_col, GTK_ALIGN_CENTER);
+    sh->clk_time_lbl = gtk_label_new("12:00 PM");
+    sh->clk_date_lbl = gtk_label_new("12-12-2026");
+    gtk_label_set_xalign(GTK_LABEL(sh->clk_time_lbl), 0.5f);
+    gtk_label_set_xalign(GTK_LABEL(sh->clk_date_lbl), 0.5f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->clk_time_lbl), "clk-time");
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->clk_date_lbl), "clk-date");
+    gtk_box_pack_start(GTK_BOX(clk_col), sh->clk_time_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(clk_col), sh->clk_date_lbl, FALSE, FALSE, 0);
+
     gtk_box_pack_start(GTK_BOX(clk_row), sh->notif_badge_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(clk_row), clk_col, FALSE, FALSE, 0);
     gtk_container_add(GTK_CONTAINER(clk_btn), clk_row);
     g_signal_connect(clk_btn, "clicked", G_CALLBACK(on_clock_clicked), sh);
     gtk_box_pack_start(GTK_BOX(tray), clk_btn, FALSE, FALSE, 0);
 
-    /* Full-Height Vertical Line + Peek Desktop Area touching Top & Bottom Edges */
     sh->peek_btn = gtk_button_new();
     gtk_widget_set_name(sh->peek_btn, "peek-desktop");
     gtk_button_set_relief(GTK_BUTTON(sh->peek_btn), GTK_RELIEF_NONE);
@@ -1905,7 +2098,6 @@ int main(int argc, char **argv) {
     snprintf(sh.user_name, sizeof(sh.user_name), "%s", (un && un[0]) ? un : "admin");
     snprintf(sh.home_dir,  sizeof(sh.home_dir),  "%s", (hd && hd[0]) ? hd : "/home/admin");
 
-    /* Check XComposite availability for real live window thumbnails */
     Display *xdpy = gdk_x11_display_get_xdisplay(gdk_display_get_default());
     int ev_base = 0, err_base = 0;
     sh.has_xcomposite = (xdpy && XCompositeQueryExtension(xdpy, &ev_base, &err_base));
@@ -1924,7 +2116,6 @@ int main(int argc, char **argv) {
     GdkScreen *scr = gdk_screen_get_default();
     if (scr) g_signal_connect(scr, "size-changed", G_CALLBACK(on_screen_resized), &sh);
 
-    /* Hook live X11 window events via libwnck */
     sh.wnck_screen = wnck_screen_get_default();
     if (sh.wnck_screen) {
         wnck_screen_force_update(sh.wnck_screen);
@@ -1939,10 +2130,9 @@ int main(int argc, char **argv) {
             g_signal_connect(w, "icon-changed",  G_CALLBACK(on_wnck_win_changed), &sh);
             g_signal_connect(w, "state-changed", G_CALLBACK(on_wnck_state_changed), &sh);
         }
-        hikmah_rebuild_dock(&sh);
+        hikmah_rebuild_dock_now(&sh);
     }
 
-    /* Own org.freedesktop.Notifications DBus name for real Notification Center */
     sh.dbus_owner_id = g_bus_own_name(
         G_BUS_TYPE_SESSION,
         "org.freedesktop.Notifications",

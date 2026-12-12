@@ -1,12 +1,12 @@
 {
   "id": "hikmah-taskbar",
   "name": "Hikmah Taskbar",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "category": "System",
   "arch": "amd64",
-  "description": "Responsive Light/Dark Docklike Taskbar with live XComposite previews, drag-swap, pin/unpin, notifications and Peek Desktop",
-  "package": "pool/hikmah-taskbar_2.1.0_amd64.hik",
+  "description": "Crash-proof Responsive Light/Dark Docklike Taskbar and Full Windows 7 Start Menu (A-Z Grid, Universal Search, Live-Slide Drag)",
+  "package": "pool/hikmah-taskbar_2.2.0_amd64.hik",
   "icon": "apps/hikmah-taskbar/icon.png",
-  "size_bytes": 29508,
-  "sha256": "4d21d0d4d21d5b865f624a08efa5774d742458889b342d9e7b75c5d552e0b3ce"
+  "size_bytes": 36528,
+  "sha256": "abcbb05a9c3b64b378ffbbcd0094dc8333131d82d3e526a37c96ba77fcbbc854"
 }
