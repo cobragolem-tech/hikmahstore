@@ -108,6 +108,17 @@ typedef struct {
     GtkWidget *bar_root;
     GtkWidget *start_btn;
     GtkWidget *dock_box;
+    GtkWidget *tray_box;
+    GtkWidget *overflow_btn;
+    GtkWidget *overflow_win;
+    GtkWidget *overflow_box;
+    GtkWidget *overflow_hdr_lbl;
+    int overflow_start_idx;
+    bool overflow_ctx_open;
+    guint overflow_focus_hide_timer;
+    gint64 last_overflow_close_us;
+    gint64 overflow_opened_us;
+    int ov_last_w, ov_last_h;
     GtkWidget *clk_time_lbl;
     GtkWidget *clk_date_lbl;
     GtkWidget *notif_badge_lbl;
@@ -163,6 +174,7 @@ typedef struct {
     GtkWidget *sm_scroll;
     GtkWidget *sm_list_box;
     GtkWidget *sm_search_entry;
+    GtkWidget *sm_search_ph_lbl;
     GtkWidget *sm_all_btn;
     GtkWidget *sm_all_lbl;
     StartViewMode sm_view;

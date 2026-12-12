@@ -15,6 +15,8 @@
 
 static void hide_preview_popup(HikmahShell *sh);
 static void hide_calendar_flyout(HikmahShell *sh);
+static void hide_overflow_popup(HikmahShell *sh);
+static void populate_overflow_popup(HikmahShell *sh);
 static void rebuild_notif_list_ui(HikmahShell *sh);
 static void hikmah_rebuild_dock_now(HikmahShell *sh);
 
@@ -324,15 +326,16 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         }
     }
 
-    int btn_w = sh->bar_h + 4;
+    int start_w = sh->bar_h + 2;
+    int dock_w  = sh->icon_px + 10;
 
     gchar *css = g_strdup_printf(
         "#hikmah-taskbar, #hikmah-start-menu, #hikmah-cal-flyout, #hikmah-preview-popup, "
-        "#hikmah-tb-settings, #hikmah-profile-win {\n"
+        "#hikmah-overflow-popup, #hikmah-tb-settings, #hikmah-profile-win {\n"
         "  background-image: none; text-shadow: none; -gtk-icon-shadow: none;\n"
         "}\n"
         "#hikmah-taskbar button, #hikmah-start-menu button, #hikmah-cal-flyout button, "
-        "#hikmah-preview-popup button, #hikmah-tb-settings button, #hikmah-profile-win button {\n"
+        "#hikmah-preview-popup button, #hikmah-overflow-popup button, #hikmah-tb-settings button, #hikmah-profile-win button {\n"
         "  background-image: none; text-shadow: none; -gtk-icon-shadow: none; outline: none; min-height: 0;\n"
         "}\n"
         /* Taskbar */
@@ -341,8 +344,19 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         "  background-color: transparent; border: none; border-right: 1px solid %s; box-shadow: none; }\n"
         "#start-btn:hover { background-color: %s; }\n"
         "#start-btn.active { background-color: %s; }\n"
-        ".dock-btn { min-width: %dpx; padding: 3px 6px; margin: 2px 2px; border-radius: 3px; "
+        ".dock-btn { min-width: %dpx; padding: 2px 4px; margin: 2px 1px; border-radius: 3px; "
         "  background-color: transparent; border: 1px solid transparent; box-shadow: none; color: %s; }\n"
+        "#overflow-btn { min-width: 26px; padding: 0 5px; margin: 2px 2px; border-radius: 3px; "
+        "  background-color: transparent; border: 1px solid transparent; color: %s; font-size: 13px; font-weight: 700; box-shadow: none; }\n"
+        "#overflow-btn:hover, #overflow-btn.active { background-color: %s; border-color: %s; }\n"
+        "#hikmah-overflow-popup { background-color: %s; border: 1px solid %s; border-bottom: none; border-radius: 0; color: %s; }\n"
+        ".ov-hdr { font-size: 10.5px; font-weight: 700; color: %s; padding: 4px 8px 2px 8px; }\n"
+        ".ov-list-pane { background-color: %s; border: 1px solid %s; border-radius: 0; padding: 3px; }\n"
+        ".ov-row-btn { padding: 5px 8px; margin: 1px 0; border-radius: 2px; background-color: transparent; "
+        "  border: 1px solid transparent; color: %s; font-size: 12px; box-shadow: none; }\n"
+        ".ov-row-btn:hover { background-color: %s; border-color: %s; }\n"
+        ".ov-row-btn.running { background-color: %s; border-color: %s; }\n"
+        ".ov-row-btn.active { background-color: %s; border-color: %s; font-weight: 600; }\n"
         ".dock-btn:hover { background-color: %s; border-color: %s; }\n"
         ".dock-btn.running { background-color: %s; border-color: %s; }\n"
         ".dock-btn.active { background-color: %s; border-color: %s; }\n"
@@ -394,7 +408,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         "entry#sm-search { background-image: none; background-color: %s; color: %s; border: 1px solid %s; "
         "  border-radius: 2px; padding: 5px 8px; font-size: 12px; box-shadow: none; outline: none; caret-color: %s; }\n"
         "entry#sm-search:focus { border-color: %s; box-shadow: none; outline: none; }\n"
-        "entry#sm-search placeholder { color: %s; opacity: 1; }\n"
+        "#sm-search-ph { color: %s; font-size: 12px; padding-left: 9px; background-color: transparent; }\n"
         ".sm-user-btn { padding: 4px 6px; margin: 0; border-radius: 2px; background-color: transparent; "
         "  border: 1px solid transparent; box-shadow: none; }\n"
         ".sm-user-btn:hover { background-color: %s; border-color: %s; }\n"
@@ -432,10 +446,17 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         "menu { background-image: none; background-color: %s; color: %s; border: 1px solid %s; }\n"
         "menuitem { padding: 5px 14px; color: %s; }\n"
         "menuitem:hover { background-color: %s; color: #ffffff; }\n",
-        /* taskbar */
+        /* taskbar + overflow */
         shell_bg, shell_bdr, shell_fg,
-        btn_w, shell_bdr, shell_hov, act_bg,
-        btn_w, shell_fg,
+        start_w, shell_bdr, shell_hov, act_bg,
+        dock_w, shell_fg,
+        shell_fg, shell_hov, run_bdr,
+        shell_bg, shell_bdr, shell_fg,
+        shell_muted,
+        pane_bg, bdr_sub,
+        fg_main, item_hov, bdr_sub,
+        run_bg, run_bdr,
+        act_bg, act_bdr,
         shell_hov, run_bdr,
         run_bg, run_bdr,
         act_bg, act_bdr,
@@ -694,9 +715,10 @@ static void on_bar_size_allocate(GtkWidget *w, GdkRectangle *alloc, gpointer dat
 }
 
 void hikmah_hide_popups_except(HikmahShell *sh, const char *keep) {
-    if (!keep || strcmp(keep, "start") != 0) hikmah_startmenu_hide(sh);
-    if (!keep || strcmp(keep, "cal") != 0)   hide_calendar_flyout(sh);
-    if (!keep || strcmp(keep, "prev") != 0)  hide_preview_popup(sh);
+    if (!keep || strcmp(keep, "start") != 0)    hikmah_startmenu_hide(sh);
+    if (!keep || strcmp(keep, "cal") != 0)      hide_calendar_flyout(sh);
+    if (!keep || strcmp(keep, "prev") != 0)     hide_preview_popup(sh);
+    if (!keep || strcmp(keep, "overflow") != 0) hide_overflow_popup(sh);
 }
 
 /* ==================== REAL LIVE WINDOW PIXEL CAPTURE (XImage -> RGB Pixbuf) ==================== */
@@ -1358,6 +1380,312 @@ static gboolean on_dock_btn_press(GtkWidget *btn, GdkEventButton *ev, gpointer d
     return TRUE;
 }
 
+/* ==================== TASKBAR OVERFLOW ARROW & POPUP WINDOW ==================== */
+static void place_overflow_flush(HikmahShell *sh, int aw, int ah) {
+    int bh = hikmah_effective_bar_h(sh);
+    int ox = sh->mon_x + sh->mon_w - aw - 8;
+    if (sh->overflow_btn && gtk_widget_get_window(sh->overflow_btn)) {
+        GdkRectangle alloc;
+        int wx = 0, wy = 0;
+        gtk_widget_get_allocation(sh->overflow_btn, &alloc);
+        gdk_window_get_origin(gtk_widget_get_window(sh->overflow_btn), &wx, &wy);
+        ox = wx + alloc.x + (alloc.width / 2) - (aw / 2);
+    }
+    if (ox < sh->mon_x + 4) ox = sh->mon_x + 4;
+    if (ox + aw > sh->mon_x + sh->mon_w - 4) ox = sh->mon_x + sh->mon_w - aw - 4;
+    int oy = sh->mon_y + sh->mon_h - bh - ah;
+    if (oy < sh->mon_y) oy = sh->mon_y;
+    gtk_window_move(GTK_WINDOW(sh->overflow_win), ox, oy);
+}
+
+static void on_ov_size_allocate(GtkWidget *w, GdkRectangle *alloc, gpointer data) {
+    (void)w;
+    HikmahShell *sh = (HikmahShell *)data;
+    if (!gtk_widget_get_visible(sh->overflow_win)) return;
+    if (alloc->width != sh->ov_last_w || alloc->height != sh->ov_last_h) {
+        sh->ov_last_w = alloc->width;
+        sh->ov_last_h = alloc->height;
+        place_overflow_flush(sh, alloc->width, alloc->height);
+    }
+}
+
+static gboolean ov_post_show_idle(gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    if (sh->overflow_win && gtk_widget_get_visible(sh->overflow_win)) {
+        int aw = 0, ah = 0;
+        gtk_window_get_size(GTK_WINDOW(sh->overflow_win), &aw, &ah);
+        if (aw > 0 && ah > 0) place_overflow_flush(sh, aw, ah);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void hide_overflow_popup(HikmahShell *sh) {
+    if (sh->overflow_focus_hide_timer) {
+        g_source_remove(sh->overflow_focus_hide_timer);
+        sh->overflow_focus_hide_timer = 0;
+    }
+    sh->overflow_ctx_open = false;
+    sh->ov_last_w = 0;
+    sh->ov_last_h = 0;
+    if (sh->overflow_win && gtk_widget_get_visible(sh->overflow_win)) {
+        gtk_widget_hide(sh->overflow_win);
+        sh->last_overflow_close_us = g_get_monotonic_time();
+    }
+    if (sh->overflow_btn) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(sh->overflow_btn), "active");
+    }
+}
+
+static gboolean ov_check_inactive_cb(gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    sh->overflow_focus_hide_timer = 0;
+    if (sh->overflow_ctx_open || !sh->overflow_win || !gtk_widget_get_visible(sh->overflow_win))
+        return G_SOURCE_REMOVE;
+    if ((g_get_monotonic_time() - sh->overflow_opened_us) < 260000) return G_SOURCE_REMOVE;
+    if (!gtk_window_is_active(GTK_WINDOW(sh->overflow_win)) &&
+        !gtk_window_has_toplevel_focus(GTK_WINDOW(sh->overflow_win))) {
+        hide_overflow_popup(sh);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void on_ov_notify_is_active(GObject *obj, GParamSpec *pspec, gpointer data) {
+    (void)obj; (void)pspec;
+    HikmahShell *sh = (HikmahShell *)data;
+    if (sh->overflow_ctx_open || !gtk_widget_get_visible(sh->overflow_win)) return;
+    if (!gtk_window_is_active(GTK_WINDOW(sh->overflow_win))) {
+        if (sh->overflow_focus_hide_timer) g_source_remove(sh->overflow_focus_hide_timer);
+        sh->overflow_focus_hide_timer = g_timeout_add(110, ov_check_inactive_cb, sh);
+    } else if (sh->overflow_focus_hide_timer) {
+        g_source_remove(sh->overflow_focus_hide_timer);
+        sh->overflow_focus_hide_timer = 0;
+    }
+}
+
+static gboolean on_ov_key(GtkWidget *w, GdkEventKey *ev, gpointer data) {
+    (void)w;
+    if (ev->keyval == GDK_KEY_Escape) { hide_overflow_popup((HikmahShell *)data); return TRUE; }
+    return FALSE;
+}
+
+static void on_ov_ctx_deactivate(GtkWidget *menu, gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    sh->overflow_ctx_open = false;
+    hikmah_destroy_menu_deferred(menu);
+    if (sh->overflow_win && gtk_widget_get_visible(sh->overflow_win)) {
+        gtk_window_present_with_time(GTK_WINDOW(sh->overflow_win), GDK_CURRENT_TIME);
+    }
+}
+
+static void on_ov_item_clicked(GtkWidget *btn, gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    const char *key = (const char *)g_object_get_data(G_OBJECT(btn), "grp-key");
+    hide_overflow_popup(sh);
+    if (!key) return;
+
+    TaskGroup *g = find_group_by_key(sh, key);
+    if (!g) return;
+    if (g->win_count == 0) {
+        if (g->exec_cmd[0]) {
+            hikmah_startmenu_record_launch(sh, g->key);
+            hikmah_spawn_detached(g->exec_cmd);
+        }
+        return;
+    }
+    guint32 ts = gtk_get_current_event_time();
+    WnckWindow *w = g->wins[0];
+    WnckWindow *act = wnck_screen_get_active_window(sh->wnck_screen);
+    if (g->win_count == 1 && w == act && !wnck_window_is_minimized(w)) {
+        wnck_window_minimize(w);
+    } else {
+        /* Pick first non-active window if multiple, or unminimize/activate */
+        if (g->win_count > 1 && w == act) w = g->wins[1];
+        if (wnck_window_is_minimized(w)) wnck_window_unminimize(w, ts);
+        wnck_window_activate(w, ts);
+    }
+}
+
+static gboolean on_ov_item_rclick(GtkWidget *btn, GdkEventButton *ev, gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    if (ev->button != 3) return FALSE;
+    const char *key = (const char *)g_object_get_data(G_OBJECT(btn), "grp-key");
+    TaskGroup *g = key ? find_group_by_key(sh, key) : NULL;
+    if (!g) return FALSE;
+
+    GtkWidget *menu = gtk_menu_new();
+    if (g->win_count > 0) {
+        for (int i = 0; i < g->win_count; i++) {
+            const char *wn = wnck_window_get_name(g->wins[i]);
+            char lbl[96];
+            snprintf(lbl, sizeof(lbl), "•  %.72s", (wn && wn[0]) ? wn : g->display_name);
+            GtkWidget *mi = gtk_menu_item_new_with_label(lbl);
+            g_object_set_data(G_OBJECT(mi), "wnck-win", g->wins[i]);
+            g_signal_connect(mi, "activate", G_CALLBACK(on_ctx_switch_win), sh);
+            gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
+        }
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    }
+    if (g->exec_cmd[0]) {
+        char new_lbl[160];
+        snprintf(new_lbl, sizeof(new_lbl), "%s (New Window)", g->display_name);
+        GtkWidget *mi_new = gtk_menu_item_new_with_label(new_lbl);
+        g_object_set_data_full(G_OBJECT(mi_new), "exec-cmd", g_strdup(g->exec_cmd), g_free);
+        g_signal_connect(mi_new, "activate", G_CALLBACK(on_ctx_new_window), sh);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_new);
+    }
+    GtkWidget *mi_pin = gtk_menu_item_new_with_label(g->pinned ? "Unpin from Taskbar" : "Pin to Taskbar");
+    g_object_set_data_full(G_OBJECT(mi_pin), "grp-key", g_strdup(g->key), g_free);
+    g_signal_connect(mi_pin, "activate", G_CALLBACK(on_ctx_pin_toggle), sh);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_pin);
+
+    if (g->win_count > 0) {
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+        GtkWidget *mi_ca = gtk_menu_item_new_with_label(g->win_count > 1 ? "Close All Windows" : "Close Window");
+        g_object_set_data_full(G_OBJECT(mi_ca), "grp-key", g_strdup(g->key), g_free);
+        g_signal_connect(mi_ca, "activate", G_CALLBACK(on_ctx_close_all), sh);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_ca);
+
+        GtkWidget *mi_et = gtk_menu_item_new_with_label("End Task (Kill Process)");
+        g_object_set_data_full(G_OBJECT(mi_et), "grp-key", g_strdup(g->key), g_free);
+        g_signal_connect(mi_et, "activate", G_CALLBACK(on_ctx_end_task), sh);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_et);
+    }
+
+    sh->overflow_ctx_open = true;
+    g_signal_connect(menu, "deactivate", G_CALLBACK(on_ov_ctx_deactivate), sh);
+    gtk_widget_show_all(menu);
+    gtk_menu_popup_at_pointer(GTK_MENU(menu), (const GdkEvent *)ev);
+    return TRUE;
+}
+
+static void populate_overflow_popup(HikmahShell *sh) {
+    if (!sh->overflow_box) return;
+    GList *old = gtk_container_get_children(GTK_CONTAINER(sh->overflow_box));
+    for (GList *l = old; l != NULL; l = l->next) gtk_widget_destroy(GTK_WIDGET(l->data));
+    g_list_free(old);
+
+    int ov_cnt = sh->group_count - sh->overflow_start_idx;
+    if (ov_cnt <= 0) {
+        hide_overflow_popup(sh);
+        return;
+    }
+
+    char hbuf[48];
+    snprintf(hbuf, sizeof(hbuf), "More Apps (%d)", ov_cnt);
+    if (sh->overflow_hdr_lbl) gtk_label_set_text(GTK_LABEL(sh->overflow_hdr_lbl), hbuf);
+
+    for (int i = sh->overflow_start_idx; i < sh->group_count; i++) {
+        TaskGroup *g = &sh->groups[i];
+        GtkWidget *btn = gtk_button_new();
+        gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
+        gtk_widget_set_can_focus(btn, FALSE);
+        GtkStyleContext *sc = gtk_widget_get_style_context(btn);
+        gtk_style_context_add_class(sc, "ov-row-btn");
+        if (g->win_count > 0) {
+            gtk_style_context_add_class(sc, g->has_active ? "active" : "running");
+        }
+
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        GtkWidget *ic = NULL;
+        if (hikmah_find_app_by_id(sh, g->key) != NULL) {
+            ic = hikmah_make_icon(g->icon_name, 20);
+        } else if (g->win_count > 0) {
+            GdkPixbuf *wpb = wnck_window_get_icon(g->wins[0]);
+            if (wpb) {
+                GdkPixbuf *sp = gdk_pixbuf_scale_simple(wpb, 20, 20, GDK_INTERP_BILINEAR);
+                ic = gtk_image_new_from_pixbuf(sp ? sp : wpb);
+                if (sp) g_object_unref(sp);
+            }
+        }
+        if (!ic) ic = hikmah_make_icon(g->icon_name, 20);
+
+        GtkWidget *lbl = gtk_label_new(g->display_name);
+        gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
+        gtk_label_set_ellipsize(GTK_LABEL(lbl), PANGO_ELLIPSIZE_END);
+        gtk_box_pack_start(GTK_BOX(row), ic, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(row), lbl, TRUE, TRUE, 0);
+
+        if (g->win_count > 1) {
+            char cb[12];
+            snprintf(cb, sizeof(cb), "(%d)", g->win_count);
+            GtkWidget *cl = gtk_label_new(cb);
+            gtk_style_context_add_class(gtk_widget_get_style_context(cl), "dock-count");
+            gtk_box_pack_end(GTK_BOX(row), cl, FALSE, FALSE, 0);
+        }
+        gtk_container_add(GTK_CONTAINER(btn), row);
+
+        g_object_set_data_full(G_OBJECT(btn), "grp-key", g_strdup(g->key), g_free);
+        g_signal_connect(btn, "clicked",            G_CALLBACK(on_ov_item_clicked), sh);
+        g_signal_connect(btn, "button-press-event", G_CALLBACK(on_ov_item_rclick), sh);
+        gtk_box_pack_start(GTK_BOX(sh->overflow_box), btn, FALSE, FALSE, 0);
+    }
+    gtk_widget_show_all(sh->overflow_box);
+}
+
+static void on_overflow_btn_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    HikmahShell *sh = (HikmahShell *)data;
+    if (gtk_widget_get_visible(sh->overflow_win)) {
+        hide_overflow_popup(sh);
+        return;
+    }
+    if ((g_get_monotonic_time() - sh->last_overflow_close_us) < 220000) return;
+    if (sh->overflow_start_idx >= sh->group_count) return;
+
+    hikmah_hide_popups_except(sh, "overflow");
+    sh->overflow_opened_us = g_get_monotonic_time();
+    populate_overflow_popup(sh);
+
+    int ov_cnt = sh->group_count - sh->overflow_start_idx;
+    int ow = 236;
+    int oh = ov_cnt * 36 + 44;
+    if (oh > 360) oh = 360;
+    if (oh < 84)  oh = 84;
+
+    sh->ov_last_w = 0;
+    sh->ov_last_h = 0;
+    gtk_widget_set_size_request(sh->overflow_win, ow, oh);
+    gtk_window_resize(GTK_WINDOW(sh->overflow_win), ow, oh);
+    place_overflow_flush(sh, ow, oh);
+    gtk_widget_show_all(sh->overflow_win);
+    g_idle_add(ov_post_show_idle, sh);
+    gtk_window_present_with_time(GTK_WINDOW(sh->overflow_win), GDK_CURRENT_TIME);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->overflow_btn), "active");
+}
+
+static void build_overflow_popup(HikmahShell *sh) {
+    sh->overflow_win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_widget_set_name(sh->overflow_win, "hikmah-overflow-popup");
+    gtk_window_set_decorated(GTK_WINDOW(sh->overflow_win), FALSE);
+    gtk_window_set_type_hint(GTK_WINDOW(sh->overflow_win), GDK_WINDOW_TYPE_HINT_NORMAL);
+    gtk_window_set_gravity(GTK_WINDOW(sh->overflow_win), GDK_GRAVITY_NORTH_WEST);
+    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(sh->overflow_win), TRUE);
+    gtk_window_set_skip_pager_hint(GTK_WINDOW(sh->overflow_win), TRUE);
+    gtk_window_set_keep_above(GTK_WINDOW(sh->overflow_win), TRUE);
+    gtk_window_set_resizable(GTK_WINDOW(sh->overflow_win), FALSE);
+    gtk_window_stick(GTK_WINDOW(sh->overflow_win));
+
+    g_signal_connect(sh->overflow_win, "notify::is-active", G_CALLBACK(on_ov_notify_is_active), sh);
+    g_signal_connect(sh->overflow_win, "key-press-event",   G_CALLBACK(on_ov_key), sh);
+    g_signal_connect(sh->overflow_win, "size-allocate",     G_CALLBACK(on_ov_size_allocate), sh);
+
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_container_set_border_width(GTK_CONTAINER(root), 6);
+    gtk_container_add(GTK_CONTAINER(sh->overflow_win), root);
+
+    sh->overflow_hdr_lbl = gtk_label_new("More Apps");
+    gtk_label_set_xalign(GTK_LABEL(sh->overflow_hdr_lbl), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->overflow_hdr_lbl), "ov-hdr");
+    gtk_box_pack_start(GTK_BOX(root), sh->overflow_hdr_lbl, FALSE, FALSE, 0);
+
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_style_context_add_class(gtk_widget_get_style_context(scroll), "ov-list-pane");
+    sh->overflow_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+    gtk_container_add(GTK_CONTAINER(scroll), sh->overflow_box);
+    gtk_box_pack_start(GTK_BOX(root), scroll, TRUE, TRUE, 0);
+}
+
 static void hikmah_rebuild_dock_now(HikmahShell *sh) {
     if (!sh->dock_box || sh->drag_active) return;
 
@@ -1455,7 +1783,51 @@ static void hikmah_rebuild_dock_now(HikmahShell *sh) {
     for (GList *l = old; l != NULL; l = l->next) gtk_widget_destroy(GTK_WIDGET(l->data));
     g_list_free(old);
 
+    /* Compute how many compact dock icons fit cleanly before showing Overflow Arrow (▴) */
+    int start_w = sh->start_btn ? gtk_widget_get_allocated_width(sh->start_btn) : 0;
+    if (start_w < 24) start_w = sh->bar_h + 6;
+    int tray_w = sh->tray_box ? gtk_widget_get_allocated_width(sh->tray_box) : 0;
+    if (tray_w < 60) tray_w = 124;
+    int avail_w = sh->mon_w - start_w - tray_w - 14;
+    if (avail_w < 80) avail_w = 80;
+
+    int base_slot = (sh->icon_px + 10) + 5;
+    int total_need = 0;
     for (int i = 0; i < sh->group_count; i++) {
+        total_need += (sh->groups[i].win_count > 1) ? (base_slot + 11) : base_slot;
+    }
+
+    int visible_count = sh->group_count;
+    if (total_need > avail_w) {
+        int lim = avail_w - 34; /* Reserve space for the ▴ overflow arrow button */
+        int used = 0;
+        visible_count = 0;
+        for (int i = 0; i < sh->group_count; i++) {
+            int sw = (sh->groups[i].win_count > 1) ? (base_slot + 11) : base_slot;
+            if (visible_count > 0 && (used + sw) > lim) break;
+            used += sw;
+            visible_count++;
+        }
+    }
+    sh->overflow_start_idx = visible_count;
+
+    if (sh->overflow_btn) {
+        int extra = sh->group_count - visible_count;
+        if (extra > 0) {
+            char tip[48];
+            snprintf(tip, sizeof(tip), "%d more app%s", extra, extra == 1 ? "" : "s");
+            gtk_widget_set_tooltip_text(sh->overflow_btn, tip);
+            gtk_widget_show(sh->overflow_btn);
+            if (sh->overflow_win && gtk_widget_get_visible(sh->overflow_win)) {
+                populate_overflow_popup(sh);
+            }
+        } else {
+            gtk_widget_hide(sh->overflow_btn);
+            hide_overflow_popup(sh);
+        }
+    }
+
+    for (int i = 0; i < visible_count; i++) {
         TaskGroup *g = &sh->groups[i];
         GtkWidget *btn = gtk_button_new();
         gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
@@ -2299,13 +2671,19 @@ static void build_taskbar_window(HikmahShell *sh) {
     g_signal_connect(sh->start_btn, "clicked", G_CALLBACK(on_start_clicked), sh);
     gtk_box_pack_start(GTK_BOX(sh->bar_root), sh->start_btn, FALSE, FALSE, 0);
 
-    GtkWidget *dscroll = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(dscroll), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
-    sh->dock_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
-    gtk_container_add(GTK_CONTAINER(dscroll), sh->dock_box);
-    gtk_box_pack_start(GTK_BOX(sh->bar_root), dscroll, TRUE, TRUE, 4);
+    sh->dock_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 1);
+    gtk_box_pack_start(GTK_BOX(sh->bar_root), sh->dock_box, FALSE, FALSE, 2);
+
+    sh->overflow_btn = gtk_button_new_with_label("▴");
+    gtk_widget_set_name(sh->overflow_btn, "overflow-btn");
+    gtk_button_set_relief(GTK_BUTTON(sh->overflow_btn), GTK_RELIEF_NONE);
+    gtk_widget_set_can_focus(sh->overflow_btn, FALSE);
+    gtk_widget_set_no_show_all(sh->overflow_btn, TRUE);
+    g_signal_connect(sh->overflow_btn, "clicked", G_CALLBACK(on_overflow_btn_clicked), sh);
+    gtk_box_pack_start(GTK_BOX(sh->bar_root), sh->overflow_btn, FALSE, FALSE, 1);
 
     GtkWidget *tray = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    sh->tray_box = tray;
     gtk_box_pack_end(GTK_BOX(sh->bar_root), tray, FALSE, FALSE, 0);
 
     GtkWidget *clk_btn = gtk_button_new();
@@ -2374,6 +2752,7 @@ int main(int argc, char **argv) {
     hikmah_apply_theme_css(&sh);
 
     build_taskbar_window(&sh);
+    build_overflow_popup(&sh);
     build_preview_popup(&sh);
     build_calendar_flyout(&sh);
     hikmah_startmenu_init(&sh);

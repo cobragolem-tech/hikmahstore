@@ -1,12 +1,12 @@
 {
   "id": "hikmah-taskbar",
   "name": "Hikmah Taskbar",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "category": "System",
   "arch": "amd64",
-  "description": "Final Phase 4 Responsive Light/Dark Docklike Taskbar and Full Mouse-Free Windows 7 Start Menu",
-  "package": "pool/hikmah-taskbar_2.3.0_amd64.hik",
+  "description": "Phase 4 Final: Compact Docklike Taskbar with Overflow Popup and Mouse-Free Windows 7 Start Menu",
+  "package": "pool/hikmah-taskbar_2.4.0_amd64.hik",
   "icon": "apps/hikmah-taskbar/icon.png",
-  "size_bytes": 40284,
-  "sha256": "ac9b65a140878b5c5b07bb543080fbd5fcf37aa669dd981b40b585792af9834f"
+  "size_bytes": 43532,
+  "sha256": "c841c1a5ae36cea6f853f4b2b23585d5c97da64e6bf47adacf52aab7914f995d"
 }
