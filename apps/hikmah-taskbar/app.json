@@ -1,12 +1,12 @@
 {
   "id": "hikmah-taskbar",
   "name": "Hikmah Taskbar",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "category": "System",
   "arch": "amd64",
-  "description": "Pixel-aligned Light/Dark & Custom-Color synced Docklike Taskbar and Windows 7 Start Menu",
-  "package": "pool/hikmah-taskbar_2.2.1_amd64.hik",
+  "description": "Hikmah Taskbar & Start Menu with Super-key toggle, arrow-key nav, and real XImage live thumbnails",
+  "package": "pool/hikmah-taskbar_2.2.2_amd64.hik",
   "icon": "apps/hikmah-taskbar/icon.png",
-  "size_bytes": 37104,
-  "sha256": "66ea8a48f6b6807384d6b163f6460973444a121494e19902a22aef1b310955eb"
+  "size_bytes": 39448,
+  "sha256": "1393efd9113c864bf02d0636e4531364f49459b660ead601cdc83f6e5b7a2497"
 }

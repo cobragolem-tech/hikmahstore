@@ -11,8 +11,8 @@
 #include <libwnck/libwnck.h>
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
+#include <X11/keysym.h>
 #include <X11/extensions/Xcomposite.h>
-#include <cairo/cairo-xlib.h>
 
 #include <ctype.h>
 #include <dirent.h>
@@ -88,6 +88,10 @@ typedef struct {
     int icon_px;
     bool has_xcomposite;
 
+    /* Global Super key keycodes */
+    KeyCode super_l_kc;
+    KeyCode super_r_kc;
+
     /* Persistent settings (~/.config/hikmah/taskbar.conf) */
     bool dark_theme;
     bool use_custom_color;
@@ -132,6 +136,7 @@ typedef struct {
     bool pointer_in_dock_btn;
     char pending_hover_key[128];
     GtkWidget *pending_hover_btn;
+    int prev_x, prev_y, prev_w, prev_h;
 
     /* Calendar + Notification Center flyout */
     GtkWidget *cal_win;
@@ -140,6 +145,7 @@ typedef struct {
     GtkWidget *notif_list_box;
     GtkWidget *dnd_switch;
     gint64 last_cal_close_us;
+    guint cal_focus_hide_timer;
     int cal_last_placed_w, cal_last_placed_h;
     NotifItem notifs[MAX_NOTIFS];
     int notif_count;
@@ -161,9 +167,15 @@ typedef struct {
     GtkWidget *sm_all_lbl;
     StartViewMode sm_view;
     bool sm_ctx_open;
+    guint sm_focus_hide_timer;
     gint64 last_menu_close_us;
     int sm_last_placed_w, sm_last_placed_h;
     GtkWidget *az_letter_headers[27];
+
+    /* Start Menu Keyboard Navigation rows */
+    GtkWidget *sm_rows[MAX_APPS];
+    int sm_row_count;
+    int sm_sel_idx;
 
     /* Start Menu Persistent Pins & Auto-Recent Apps */
     char sm_pins[MAX_PINS][128];
