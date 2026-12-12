@@ -1,14 +1,17 @@
 /*
- * Hikmah Settings (hikmah-settings / settings) — Phase 6 Complete Responsive Settings App
+ * Hikmah Settings (hikmah-settings / settings) — Phase 6 v2 (v1.1.0)
  *
- * Features:
- *   - Responsive Android-style layout:
- *       * Wide (>= 720px): 2-pane split (Left Settings List | Right Native/Embedded Content)
- *       * Narrow (< 720px): Android single-pane list -> click opens page with Top Bar (<- Back + Title)
- *   - Strict Theme Lock: Adwaita (Light) & Adwaita-dark (Dark) ONLY
- *   - Default Icon Pack: Tango (protected) + Smart Auto Light/Dark Icon Pairing
- *   - Native Embedding of ALL XFCE4 Settings Manager modules via GtkSocket (--socket-id=<XID>)
- *     (excluding xfce4-appearance-settings & xfce4-panel so Theme Lock & Hikmah Shell stay intact!)
+ * Key Upgrades:
+ *   1. Whole-System Dark/Light + Accent Color + XFWM4 Window Borders + Live xfsettingsd:
+ *        - Updates GTK3, GTK4, GTK2, xfsettingsd (XSETTINGS), gsettings, ~/.icons/default,
+ *          ~/.config/gtk-3.0/gtk.css (Accent Color for Thunar/GTK3!), AND xfwm4 window border
+ *          theme (Hikmah-Dark / Hikmah-Light) LIVE!
+ *   2. Exact Sidebar Order (top margin polished, single <hr> divider after About Device):
+ *        Network & Internet (incl. Bluetooth) -> Appearance -> Taskbar & Start Menu ->
+ *        Applications -> Display (Official XFCE) -> Sound -> Power & Battery (Power Mode +
+ *        Official XFCE Power Manager) -> Accessibility (Official XFCE) -> Accounts & Privacy ->
+ *        Time & Language -> Updates & Backup -> About Device -> [HR] -> Other XFCE Modules
+ *   3. Password Lock Gate on Window Manager & Window Manager Tweaks (verifies sudo/user password).
  */
 
 #include "hikmah-settings.h"
@@ -32,13 +35,15 @@ void hs_run_capture(const char *cmd, char *out, size_t out_sz) {
 }
 
 void hs_ensure_dirs(HikmahSettings *hs) {
-    char d1[600], d2[640], d3[640];
+    char d1[600], d2[640], d3[640], d4[640], d5[640], d6[640];
     snprintf(d1, sizeof(d1), "%s/.config", hs->home_dir);
     snprintf(d2, sizeof(d2), "%s/.config/hikmah", hs->home_dir);
     snprintf(d3, sizeof(d3), "%s/.config/gtk-3.0", hs->home_dir);
-    mkdir(d1, 0700);
-    mkdir(d2, 0700);
-    mkdir(d3, 0700);
+    snprintf(d4, sizeof(d4), "%s/.config/gtk-4.0", hs->home_dir);
+    snprintf(d5, sizeof(d5), "%s/.icons", hs->home_dir);
+    snprintf(d6, sizeof(d6), "%s/.icons/default", hs->home_dir);
+    mkdir(d1, 0700); mkdir(d2, 0700); mkdir(d3, 0700);
+    mkdir(d4, 0700); mkdir(d5, 0700); mkdir(d6, 0700);
 }
 
 void hs_show_alert(HikmahSettings *hs, GtkMessageType type, const char *title, const char *msg) {
@@ -99,7 +104,6 @@ static void strip_variant_suffix(const char *in, char *base, size_t sz) {
 
 void hs_resolve_smart_icon_theme(HikmahSettings *hs) {
     if (!hs->icon_theme_pref[0]) snprintf(hs->icon_theme_pref, sizeof(hs->icon_theme_pref), "%s", DEFAULT_ICON_THEME);
-
     char base[128], cand[160], found[128];
     strip_variant_suffix(hs->icon_theme_pref, base, sizeof(base));
 
@@ -112,7 +116,6 @@ void hs_resolve_smart_icon_theme(HikmahSettings *hs) {
                 return;
             }
         }
-        /* No dark variant -> keep user's selected pack cleanly */
         if (icon_dir_exists(hs, hs->icon_theme_pref, found, sizeof(found))) {
             snprintf(hs->icon_theme_active, sizeof(hs->icon_theme_active), "%.127s", found);
             return;
@@ -132,7 +135,6 @@ void hs_resolve_smart_icon_theme(HikmahSettings *hs) {
         }
     }
 
-    /* Final fallback: Default Tango (or Adwaita if Tango not yet installed) */
     if (icon_dir_exists(hs, DEFAULT_ICON_THEME, found, sizeof(found))) {
         snprintf(hs->icon_theme_active, sizeof(hs->icon_theme_active), "%.127s", found);
     } else {
@@ -140,9 +142,10 @@ void hs_resolve_smart_icon_theme(HikmahSettings *hs) {
     }
 }
 
-/* ==================== CONFIG LOAD, SAVE & STRICT THEME ENFORCEMENT ==================== */
+/* ==================== CONFIG LOAD, SAVE & WHOLE-SYSTEM ENFORCEMENT ==================== */
 void hs_load_config(HikmahSettings *hs) {
     hs->dark_theme = true;
+    snprintf(hs->accent_color, sizeof(hs->accent_color), "%s", DEFAULT_ACCENT);
     hs->use_custom_color = false;
     snprintf(hs->custom_color, sizeof(hs->custom_color), "#161b22");
     hs->locked = false;
@@ -171,6 +174,7 @@ void hs_load_config(HikmahSettings *hs) {
         while (fgets(line, sizeof(line), f)) {
             line[strcspn(line, "\r\n")] = 0;
             if (strncmp(line, "THEME=", 6) == 0) hs->dark_theme = (strcasecmp(line + 6, "light") != 0);
+            else if (strncmp(line, "ACCENT_COLOR=", 13) == 0 && line[13] == '#') snprintf(hs->accent_color, sizeof(hs->accent_color), "%.15s", line + 13);
             else if (strncmp(line, "USE_CUSTOM_COLOR=", 17) == 0) hs->use_custom_color = (atoi(line + 17) != 0);
             else if (strncmp(line, "CUSTOM_COLOR=", 13) == 0 && line[13] == '#') snprintf(hs->custom_color, sizeof(hs->custom_color), "%.15s", line + 13);
             else if (strncmp(line, "LOCKED=", 7) == 0) hs->locked = (atoi(line + 7) != 0);
@@ -199,12 +203,17 @@ void hs_save_and_enforce(HikmahSettings *hs) {
     hs_ensure_dirs(hs);
     hs_resolve_smart_icon_theme(hs);
 
+    const char *accent     = hs->accent_color[0] ? hs->accent_color : DEFAULT_ACCENT;
+    const char *locked_gtk = hs->dark_theme ? "Adwaita-dark" : "Adwaita";
+    const char *wm_theme   = hs->dark_theme ? "Hikmah-Dark"  : "Hikmah-Light";
+
     /* 1. Save unified Hikmah config */
     char path[640];
     snprintf(path, sizeof(path), "%s/.config/hikmah/taskbar.conf", hs->home_dir);
     FILE *f = fopen(path, "w");
     if (f) {
         fprintf(f, "THEME=%s\n", hs->dark_theme ? "dark" : "light");
+        fprintf(f, "ACCENT_COLOR=%s\n", accent);
         fprintf(f, "USE_CUSTOM_COLOR=%d\n", hs->use_custom_color ? 1 : 0);
         fprintf(f, "CUSTOM_COLOR=%s\n", hs->custom_color);
         fprintf(f, "LOCKED=%d\n", hs->locked ? 1 : 0);
@@ -226,36 +235,87 @@ void hs_save_and_enforce(HikmahSettings *hs) {
         fclose(f);
     }
 
-    /* 2. STRICT THEME LOCK: Enforce Adwaita or Adwaita-dark ONLY in GTK3 + XFCE xsettings! */
-    const char *locked_gtk = hs->dark_theme ? "Adwaita-dark" : "Adwaita";
-    char gini[680];
-    snprintf(gini, sizeof(gini), "%s/.config/gtk-3.0/settings.ini", hs->home_dir);
-    FILE *gf = fopen(gini, "w");
-    if (gf) {
-        fprintf(gf,
-            "[Settings]\n"
-            "gtk-theme-name=%s\n"
-            "gtk-icon-theme-name=%s\n"
-            "gtk-cursor-theme-name=%s\n"
-            "gtk-cursor-theme-size=%d\n"
-            "gtk-font-name=%s\n"
-            "gtk-application-prefer-dark-theme=%d\n",
-            locked_gtk, hs->icon_theme_active, hs->cursor_theme,
-            hs->cursor_size, hs->font_name, hs->dark_theme ? 1 : 0);
-        fclose(gf);
+    /* 2. Write GTK3 + GTK4 + GTK2 + Default X11 Cursor + GTK3 Global Accent CSS */
+    const char *ini_paths[2] = { "%s/.config/gtk-3.0/settings.ini", "%s/.config/gtk-4.0/settings.ini" };
+    for (int i = 0; i < 2; i++) {
+        char gini[680];
+        snprintf(gini, sizeof(gini), ini_paths[i], hs->home_dir);
+        FILE *gf = fopen(gini, "w");
+        if (gf) {
+            fprintf(gf,
+                "[Settings]\n"
+                "gtk-theme-name=%s\n"
+                "gtk-icon-theme-name=%s\n"
+                "gtk-cursor-theme-name=%s\n"
+                "gtk-cursor-theme-size=%d\n"
+                "gtk-font-name=%s\n"
+                "gtk-application-prefer-dark-theme=%d\n",
+                locked_gtk, hs->icon_theme_active, hs->cursor_theme,
+                hs->cursor_size, hs->font_name, hs->dark_theme ? 1 : 0);
+            fclose(gf);
+        }
     }
 
+    char g2[680];
+    snprintf(g2, sizeof(g2), "%s/.gtkrc-2.0", hs->home_dir);
+    FILE *f2 = fopen(g2, "w");
+    if (f2) {
+        fprintf(f2, "gtk-theme-name=\"%s\"\ngtk-icon-theme-name=\"%s\"\ngtk-cursor-theme-name=\"%s\"\ngtk-font-name=\"%s\"\n",
+                locked_gtk, hs->icon_theme_active, hs->cursor_theme, hs->font_name);
+        fclose(f2);
+    }
+
+    char ic_def[680];
+    snprintf(ic_def, sizeof(ic_def), "%s/.icons/default/index.theme", hs->home_dir);
+    FILE *fc = fopen(ic_def, "w");
+    if (fc) {
+        fprintf(fc, "[Icon Theme]\nInherits=%s\n", hs->cursor_theme);
+        fclose(fc);
+    }
+
+    /* System-wide GTK3 Accent Color override (Thunar & ALL GTK3 apps inherit accent!) */
+    char gcss[680];
+    snprintf(gcss, sizeof(gcss), "%s/.config/gtk-3.0/gtk.css", hs->home_dir);
+    FILE *fcss = fopen(gcss, "w");
+    if (fcss) {
+        fprintf(fcss,
+            "@define-color theme_selected_bg_color %s;\n"
+            "@define-color accent_bg_color %s;\n"
+            "selection, *:selected, row:selected, treeview.view:selected, iconview:selected { background-color: %s; color: #ffffff; }\n"
+            "switch:checked slider, switch:checked { background-color: %s; }\n"
+            "progressbar progress, scale highlight { background-color: %s; }\n",
+            accent, accent, accent, accent, accent);
+        fclose(fcss);
+    }
+
+    /* 3. LIVE Whole-System Broadcast:
+          - Start xfsettingsd if not running so Thunar & every open GTK app updates INSTANTLY!
+          - Update xfconf xsettings + xfwm4 window border theme (Hikmah-Dark / Hikmah-Light)!
+          - Update gsettings (for GNOME/libadwaita apps on Debian)!
+          - Reload hikmah-taskbar via SIGUSR1! */
     gchar *q_ico = g_shell_quote(hs->icon_theme_active);
     gchar *q_cur = g_shell_quote(hs->cursor_theme);
     gchar *q_fnt = g_shell_quote(hs->font_name);
     gchar *cmd = g_strdup_printf(
+        "(pgrep -u \"$USER\" -x xfsettingsd >/dev/null 2>&1 || (nohup xfsettingsd --daemon >/dev/null 2>&1 &)); "
         "xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s '%s' 2>/dev/null || true; "
         "xfconf-query -c xsettings -p /Net/IconThemeName -n -t string -s %s 2>/dev/null || true; "
         "xfconf-query -c xsettings -p /Gtk/CursorThemeName -n -t string -s %s 2>/dev/null || true; "
         "xfconf-query -c xsettings -p /Gtk/CursorThemeSize -n -t int -s %d 2>/dev/null || true; "
         "xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s %s 2>/dev/null || true; "
+        "if [ -d '/usr/share/themes/%s/xfwm4' ]; then "
+        "  xfconf-query -c xfwm4 -p /general/theme -n -t string -s '%s' 2>/dev/null || true; "
+        "fi; "
+        "if command -v gsettings >/dev/null 2>&1; then "
+        "  gsettings set org.gnome.desktop.interface gtk-theme '%s' 2>/dev/null || true; "
+        "  gsettings set org.gnome.desktop.interface icon-theme %s 2>/dev/null || true; "
+        "  gsettings set org.gnome.desktop.interface cursor-theme %s 2>/dev/null || true; "
+        "  gsettings set org.gnome.desktop.interface color-scheme '%s' 2>/dev/null || true; "
+        "fi; "
         "pkill -USR1 hikmah-taskbar 2>/dev/null || true",
-        locked_gtk, q_ico, q_cur, hs->cursor_size, q_fnt);
+        locked_gtk, q_ico, q_cur, hs->cursor_size, q_fnt,
+        wm_theme, wm_theme,
+        locked_gtk, q_ico, q_cur, hs->dark_theme ? "prefer-dark" : "default");
     hs_spawn_bg(cmd);
     g_free(cmd); g_free(q_ico); g_free(q_cur); g_free(q_fnt);
 
@@ -273,7 +333,7 @@ void hs_save_and_enforce(HikmahSettings *hs) {
     }
 }
 
-/* ==================== ANDROID-STYLE CLEAN ADWAITA CSS ==================== */
+/* ==================== ANDROID-STYLE CLEAN ADWAITA CSS (WITH DYNAMIC ACCENT!) ==================== */
 void hs_apply_app_css(HikmahSettings *hs) {
     bool dk = hs->dark_theme;
     const char *win_bg  = dk ? "#161b22" : "#f4f7fb";
@@ -285,23 +345,23 @@ void hs_apply_app_css(HikmahSettings *hs) {
     const char *bdr     = dk ? "#2e3847" : "#cad5e2";
     const char *fg      = dk ? "#e6edf3" : "#141b24";
     const char *fg_sub  = dk ? "#9aa7b8" : "#4e5d6f";
-    const char *accent  = dk ? "#3b82f6" : "#1d6fd8";
+    const char *accent  = hs->accent_color[0] ? hs->accent_color : DEFAULT_ACCENT;
 
     gchar *css = g_strdup_printf(
         "#hikmah-settings-win { background-color: %s; color: %s; background-image: none; }\n"
         "#hikmah-settings-win button { background-image: none; text-shadow: none; -gtk-icon-shadow: none; outline: none; }\n"
-        "#hs-topbar { background-color: %s; border-bottom: 1px solid %s; padding: 6px 10px; }\n"
+        "#hs-topbar { background-color: %s; border-bottom: 1px solid %s; padding: 8px 12px; }\n"
         "#hs-back-btn { padding: 4px 10px; border-radius: 6px; background-color: %s; border: 1px solid %s; color: %s; font-weight: 700; box-shadow: none; }\n"
         "#hs-back-btn:hover { background-color: %s; }\n"
         ".hs-top-title { font-size: 14px; font-weight: 700; color: %s; }\n"
-        "#hs-sidebar-wrap { background-color: %s; border-right: 1px solid %s; }\n"
+        "#hs-sidebar-wrap { background-color: %s; border-right: 1px solid %s; padding-top: 6px; }\n"
         "#hs-search { background-image: none; background-color: %s; color: %s; border: 1px solid %s; border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: none; }\n"
         "#hs-nav-list { background-color: transparent; padding: 4px 6px; }\n"
         "#hs-nav-list row { border-radius: 8px; padding: 7px 10px; margin: 2px 0; color: %s; }\n"
         "#hs-nav-list row:hover { background-color: %s; }\n"
         "#hs-nav-list row:selected { background-color: %s; color: #ffffff; }\n"
         "#hs-nav-list row:selected label { color: #ffffff; }\n"
-        ".hs-nav-hdr { font-size: 10px; font-weight: 700; color: %s; padding: 8px 10px 2px 10px; }\n"
+        ".hs-nav-hr { background-color: %s; min-height: 1px; margin: 6px 8px; }\n"
         ".hs-nav-title { font-size: 12.5px; font-weight: 600; color: %s; }\n"
         ".hs-nav-sub { font-size: 10px; color: %s; }\n"
         ".hs-page-title { font-size: 20px; font-weight: 700; color: %s; }\n"
@@ -316,12 +376,13 @@ void hs_apply_app_css(HikmahSettings *hs) {
         ".hs-btn.primary { background-color: %s; border-color: %s; color: #ffffff; }\n"
         ".hs-btn.danger:hover { background-color: #c93b3b; border-color: #c93b3b; color: #ffffff; }\n"
         ".hs-theme-card { padding: 12px 14px; border-radius: 8px; background-color: %s; border: 2px solid %s; color: %s; font-weight: 700; box-shadow: none; }\n"
-        ".hs-theme-card.selected { border-color: %s; background-color: %s; }\n"
+        ".hs-theme-card.selected { border-color: %s; background-color: %s; color: #ffffff; }\n"
         ".hs-pack-list { background-color: %s; border: 1px solid %s; border-radius: 6px; }\n"
         ".hs-pack-list row { padding: 6px 10px; }\n"
         ".hs-pack-list row:selected { background-color: %s; color: #ffffff; }\n"
         ".hs-pack-list row:selected label { color: #ffffff; }\n"
-        ".hs-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 10px; background-color: %s; color: #ffffff; }\n",
+        ".hs-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 10px; background-color: %s; color: #ffffff; }\n"
+        ".hs-err-lbl { font-size: 11.5px; font-weight: 600; color: #ef4444; }\n",
         win_bg, fg,
         side_bg, bdr,
         btn_bg, bdr, fg, btn_hov,
@@ -329,7 +390,7 @@ void hs_apply_app_css(HikmahSettings *hs) {
         side_bg, bdr,
         inp_bg, fg, bdr,
         fg, btn_bg, accent,
-        fg_sub, fg, fg_sub,
+        bdr, fg, fg_sub,
         fg, fg_sub, accent,
         card_bg, bdr,
         fg, fg_sub,
@@ -337,7 +398,7 @@ void hs_apply_app_css(HikmahSettings *hs) {
         btn_bg, bdr, fg, btn_hov, accent,
         accent, accent,
         btn_bg, bdr, fg,
-        accent, dk ? "#1e3a5f" : "#dbeafe",
+        accent, accent,
         inp_bg, bdr, accent, accent
     );
 
@@ -412,6 +473,7 @@ GtkWidget *hs_wrap_page(const char *title, const char *subtitle, GtkWidget **out
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(inner), 18);
+    gtk_widget_set_margin_top(inner, 6); /* Extra clean top breathing margin */
     gtk_container_add(GTK_CONTAINER(sc), inner);
 
     GtkWidget *tl = gtk_label_new(title);
@@ -436,8 +498,7 @@ static void probe_hardware_presence(HikmahSettings *hs) {
     struct dirent *de;
 
     hs->has_wifi = false;
-    d = opendir("/sys/class/net");
-    if (d) {
+    if ((d = opendir("/sys/class/net")) != NULL) {
         while ((de = readdir(d)) != NULL) {
             if (de->d_name[0] == '.') continue;
             char wp[320];
@@ -448,8 +509,7 @@ static void probe_hardware_presence(HikmahSettings *hs) {
     }
 
     hs->has_bt = false;
-    d = opendir("/sys/class/bluetooth");
-    if (d) {
+    if ((d = opendir("/sys/class/bluetooth")) != NULL) {
         while ((de = readdir(d)) != NULL) {
             if (strncmp(de->d_name, "hci", 3) == 0) { hs->has_bt = true; break; }
         }
@@ -457,8 +517,7 @@ static void probe_hardware_presence(HikmahSettings *hs) {
     }
 
     hs->has_battery = false;
-    d = opendir("/sys/class/power_supply");
-    if (d) {
+    if ((d = opendir("/sys/class/power_supply")) != NULL) {
         while ((de = readdir(d)) != NULL) {
             if (strncmp(de->d_name, "BAT", 3) == 0) { hs->has_battery = true; break; }
         }
@@ -466,8 +525,7 @@ static void probe_hardware_presence(HikmahSettings *hs) {
     }
 
     hs->has_brightness = false;
-    d = opendir("/sys/class/backlight");
-    if (d) {
+    if ((d = opendir("/sys/class/backlight")) != NULL) {
         while ((de = readdir(d)) != NULL) {
             if (de->d_name[0] != '.') { hs->has_brightness = true; break; }
         }
@@ -490,10 +548,12 @@ static void scan_xfce_pluggable_modules(HikmahSettings *hs) {
         size_t nlen = strlen(de->d_name);
         if (nlen < 9 || strcmp(de->d_name + nlen - 8, ".desktop") != 0) continue;
 
-        /* STRICT LOCK: Never expose xfce4-appearance-settings (Theme Lock!) or xfce4-panel! */
+        /* Strictly exclude Appearance (Theme Lock), Panel, Settings Manager, About XFCE, & self */
         if (strcasestr(de->d_name, "appearance") != NULL ||
+            strcasestr(de->d_name, "xfce-ui-settings") != NULL ||
             strcasestr(de->d_name, "panel") != NULL ||
             strcasestr(de->d_name, "settings-manager") != NULL ||
+            strcasestr(de->d_name, "about") != NULL ||
             strcasestr(de->d_name, "hikmah-settings") != NULL) continue;
 
         char fpath[512];
@@ -522,10 +582,14 @@ static void scan_xfce_pluggable_modules(HikmahSettings *hs) {
         fclose(f);
 
         if ((m.pluggable || is_xfce_setting) && m.name[0] && m.exec[0]) {
-            /* Strip any % codes from Exec */
             for (char *p = m.exec; *p; p++) {
                 if (p[0] == '%' && p[1] != '\0') { p[0] = ' '; p[1] = ' '; p++; }
             }
+            /* Password-protect Window Manager & Window Manager Tweaks! */
+            m.requires_pass = (strcasestr(m.id, "wm-settings") != NULL ||
+                               strcasestr(m.id, "wmtweaks") != NULL ||
+                               strcasestr(m.exec, "xfwm4-settings") != NULL ||
+                               strcasestr(m.exec, "xfwm4-tweaks") != NULL);
             hs->xfce_mods[hs->xfce_count++] = m;
         }
     }
@@ -533,34 +597,48 @@ static void scan_xfce_pluggable_modules(HikmahSettings *hs) {
     qsort(hs->xfce_mods, (size_t)hs->xfce_count, sizeof(XfceModule), cmp_xfce_mods);
 }
 
-/* ==================== NATIVE EMBEDDING OF XFCE SETTINGS VIA GtkSocket ==================== */
-static void xfce_stop_embedded_child(HikmahSettings *hs) {
-    if (hs->xfce_child_pid > 0) {
-        kill((pid_t)hs->xfce_child_pid, SIGTERM);
-        g_spawn_close_pid(hs->xfce_child_pid);
-        hs->xfce_child_pid = 0;
+static int find_xfce_mod_by_hint(HikmahSettings *hs, const char *hint1, const char *hint2) {
+    for (int i = 0; i < hs->xfce_count; i++) {
+        if ((hint1 && (strcasestr(hs->xfce_mods[i].id, hint1) || strcasestr(hs->xfce_mods[i].exec, hint1))) ||
+            (hint2 && (strcasestr(hs->xfce_mods[i].id, hint2) || strcasestr(hs->xfce_mods[i].exec, hint2)))) {
+            return i;
+        }
     }
-    if (hs->xfce_socket_wrap) {
-        GList *ch = gtk_container_get_children(GTK_CONTAINER(hs->xfce_socket_wrap));
+    return -1;
+}
+
+/* ==================== NATIVE EMBEDDING OF XFCE SETTINGS VIA GtkSocket ==================== */
+void hs_stop_child_in_box(GtkWidget *wrap, GtkWidget **sock_ptr, GPid *pid_ptr) {
+    if (pid_ptr && *pid_ptr > 0) {
+        kill((pid_t)(*pid_ptr), SIGTERM);
+        g_spawn_close_pid(*pid_ptr);
+        *pid_ptr = 0;
+    }
+    if (wrap) {
+        GList *ch = gtk_container_get_children(GTK_CONTAINER(wrap));
         for (GList *l = ch; l != NULL; l = l->next) gtk_widget_destroy(GTK_WIDGET(l->data));
         g_list_free(ch);
     }
-    hs->xfce_cur_socket = NULL;
+    if (sock_ptr) *sock_ptr = NULL;
 }
 
 typedef struct {
     HikmahSettings *hs;
     int mod_idx;
+    GtkWidget **sock_ptr;
+    GPid *pid_ptr;
 } XfceEmbedCtx;
 
-static gboolean xfce_spawn_into_socket_idle(gpointer data) {
+static gboolean xfce_spawn_idle(gpointer data) {
     XfceEmbedCtx *ctx = (XfceEmbedCtx *)data;
     HikmahSettings *hs = ctx->hs;
     int idx = ctx->mod_idx;
+    GtkWidget *sock = ctx->sock_ptr ? *(ctx->sock_ptr) : NULL;
+    GPid *pid_ptr = ctx->pid_ptr;
     g_free(ctx);
 
-    if (!hs->xfce_cur_socket || idx < 0 || idx >= hs->xfce_count) return G_SOURCE_REMOVE;
-    Window xid = gtk_socket_get_id(GTK_SOCKET(hs->xfce_cur_socket));
+    if (!sock || idx < 0 || idx >= hs->xfce_count) return G_SOURCE_REMOVE;
+    Window xid = gtk_socket_get_id(GTK_SOCKET(sock));
     if (!xid) return G_SOURCE_REMOVE;
 
     XfceModule *m = &hs->xfce_mods[idx];
@@ -574,7 +652,7 @@ static gboolean xfce_spawn_into_socket_idle(gpointer data) {
         GPid pid = 0;
         if (g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD,
                           NULL, NULL, &pid, NULL)) {
-            hs->xfce_child_pid = pid;
+            if (pid_ptr) *pid_ptr = pid;
         }
         g_strfreev(argv);
     }
@@ -582,24 +660,90 @@ static gboolean xfce_spawn_into_socket_idle(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
-static void embed_xfce_module(HikmahSettings *hs, int mod_idx) {
-    if (mod_idx < 0 || mod_idx >= hs->xfce_count) return;
-    xfce_stop_embedded_child(hs);
-
-    XfceModule *m = &hs->xfce_mods[mod_idx];
-    if (hs->xfce_hdr_lbl) gtk_label_set_text(GTK_LABEL(hs->xfce_hdr_lbl), m->name);
+void hs_spawn_xfce_into_box(HikmahSettings *hs, int mod_idx, GtkWidget *wrap, GtkWidget **out_sock, GPid *out_pid) {
+    if (mod_idx < 0 || mod_idx >= hs->xfce_count || !wrap) return;
+    hs_stop_child_in_box(wrap, out_sock, out_pid);
 
     GtkWidget *sock = gtk_socket_new();
     gtk_widget_set_hexpand(sock, TRUE);
     gtk_widget_set_vexpand(sock, TRUE);
-    hs->xfce_cur_socket = sock;
-    gtk_box_pack_start(GTK_BOX(hs->xfce_socket_wrap), sock, TRUE, TRUE, 0);
-    gtk_widget_show_all(hs->xfce_socket_wrap);
+    if (out_sock) *out_sock = sock;
+    gtk_box_pack_start(GTK_BOX(wrap), sock, TRUE, TRUE, 0);
+    gtk_widget_show_all(wrap);
 
     XfceEmbedCtx *ctx = g_new0(XfceEmbedCtx, 1);
     ctx->hs = hs;
     ctx->mod_idx = mod_idx;
-    g_idle_add(xfce_spawn_into_socket_idle, ctx);
+    ctx->sock_ptr = out_sock;
+    ctx->pid_ptr = out_pid;
+    g_idle_add(xfce_spawn_idle, ctx);
+}
+
+/* ==================== PASSWORD LOCK GATE FOR WINDOW MANAGER SETTINGS ==================== */
+static bool verify_user_sudo_password(const char *pass) {
+    if (!pass || !pass[0]) return false;
+    FILE *fp = popen("sudo -S -k -v 2>/dev/null", "w");
+    if (!fp) return false;
+    fprintf(fp, "%s\n", pass);
+    int st = pclose(fp);
+    return (st != -1 && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+}
+
+static void on_wm_unlock_clicked(GtkWidget *b, gpointer data) {
+    (void)b;
+    HikmahSettings *hs = (HikmahSettings *)data;
+    const char *pw = hs->xfce_pass_entry ? gtk_entry_get_text(GTK_ENTRY(hs->xfce_pass_entry)) : "";
+    if (verify_user_sudo_password(pw)) {
+        hs->wm_unlocked = true;
+        gtk_entry_set_text(GTK_ENTRY(hs->xfce_pass_entry), "");
+        if (hs->xfce_pass_err_lbl) gtk_label_set_text(GTK_LABEL(hs->xfce_pass_err_lbl), "");
+        gtk_widget_hide(hs->xfce_lock_box);
+        gtk_widget_show(hs->xfce_socket_wrap);
+        if (hs->pending_locked_mod >= 0) {
+            hs_spawn_xfce_into_box(hs, hs->pending_locked_mod, hs->xfce_socket_wrap,
+                                   &hs->xfce_cur_socket, &hs->xfce_child_pid);
+        }
+    } else {
+        if (hs->xfce_pass_err_lbl) {
+            gtk_label_set_text(GTK_LABEL(hs->xfce_pass_err_lbl), "Incorrect administrator password. Please try again.");
+        }
+        gtk_entry_set_text(GTK_ENTRY(hs->xfce_pass_entry), "");
+        gtk_widget_grab_focus(hs->xfce_pass_entry);
+    }
+}
+
+static gboolean on_wm_pass_key(GtkWidget *w, GdkEventKey *ev, gpointer data) {
+    (void)w;
+    if (ev->keyval == GDK_KEY_Return || ev->keyval == GDK_KEY_KP_Enter) {
+        on_wm_unlock_clicked(NULL, data);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void open_xfce_module_in_pane(HikmahSettings *hs, int mod_idx) {
+    if (mod_idx < 0 || mod_idx >= hs->xfce_count) return;
+    hs_stop_child_in_box(hs->xfce_socket_wrap, &hs->xfce_cur_socket, &hs->xfce_child_pid);
+    hs_stop_child_in_box(hs->pwr_xfce_wrap, &hs->pwr_cur_socket, &hs->pwr_child_pid);
+
+    XfceModule *m = &hs->xfce_mods[mod_idx];
+    if (hs->xfce_hdr_lbl) gtk_label_set_text(GTK_LABEL(hs->xfce_hdr_lbl), m->name);
+
+    if (m->requires_pass && !hs->wm_unlocked) {
+        hs->pending_locked_mod = mod_idx;
+        gtk_widget_hide(hs->xfce_socket_wrap);
+        gtk_widget_show_all(hs->xfce_lock_box);
+        if (hs->xfce_pass_err_lbl) gtk_label_set_text(GTK_LABEL(hs->xfce_pass_err_lbl), "");
+        if (hs->xfce_pass_entry) {
+            gtk_entry_set_text(GTK_ENTRY(hs->xfce_pass_entry), "");
+            gtk_widget_grab_focus(hs->xfce_pass_entry);
+        }
+        return;
+    }
+
+    gtk_widget_hide(hs->xfce_lock_box);
+    gtk_widget_show(hs->xfce_socket_wrap);
+    hs_spawn_xfce_into_box(hs, mod_idx, hs->xfce_socket_wrap, &hs->xfce_cur_socket, &hs->xfce_child_pid);
 }
 
 /* ==================== RESPONSIVE 2-PANE <-> ANDROID 1-PANE ENGINE ==================== */
@@ -608,13 +752,11 @@ static void update_responsive_layout(HikmahSettings *hs) {
 
     if (hs->narrow_mode) {
         if (hs->mobile_in_detail) {
-            /* Narrow/Small window + Setting open -> Show Top Bar (<- Back + Title) + Full Right Pane! */
             gtk_widget_hide(hs->sidebar_wrap);
             gtk_widget_show(hs->top_bar);
             gtk_widget_show(hs->right_wrap);
             if (hs->top_title_lbl) gtk_label_set_text(GTK_LABEL(hs->top_title_lbl), hs->active_title);
         } else {
-            /* Narrow/Small window + Home -> Full-width Android Settings List */
             gtk_widget_hide(hs->top_bar);
             gtk_widget_hide(hs->right_wrap);
             gtk_widget_set_hexpand(hs->sidebar_wrap, TRUE);
@@ -622,10 +764,9 @@ static void update_responsive_layout(HikmahSettings *hs) {
             gtk_widget_show(hs->sidebar_wrap);
         }
     } else {
-        /* Wide Horizontal Window -> Classic 2-Pane Split (Left List | Right Native Setting) */
         gtk_widget_hide(hs->top_bar);
         gtk_widget_set_hexpand(hs->sidebar_wrap, FALSE);
-        gtk_widget_set_size_request(hs->sidebar_wrap, 250, -1);
+        gtk_widget_set_size_request(hs->sidebar_wrap, 254, -1);
         gtk_widget_show(hs->sidebar_wrap);
         gtk_widget_show(hs->right_wrap);
     }
@@ -645,7 +786,8 @@ static void on_back_clicked(GtkWidget *b, gpointer data) {
     (void)b;
     HikmahSettings *hs = (HikmahSettings *)data;
     hs->mobile_in_detail = false;
-    xfce_stop_embedded_child(hs);
+    hs_stop_child_in_box(hs->xfce_socket_wrap, &hs->xfce_cur_socket, &hs->xfce_child_pid);
+    hs_stop_child_in_box(hs->pwr_xfce_wrap, &hs->pwr_cur_socket, &hs->pwr_child_pid);
     update_responsive_layout(hs);
 }
 
@@ -669,15 +811,18 @@ static void open_nav_entry(HikmahSettings *hs, int nav_idx, bool enter_mobile_de
 
     if (ne->is_xfce) {
         gtk_stack_set_visible_child_name(GTK_STACK(hs->page_stack), "xfce-embed");
-        embed_xfce_module(hs, ne->xfce_idx);
+        open_xfce_module_in_pane(hs, ne->xfce_idx);
     } else {
-        xfce_stop_embedded_child(hs);
+        hs_stop_child_in_box(hs->xfce_socket_wrap, &hs->xfce_cur_socket, &hs->xfce_child_pid);
         gtk_stack_set_visible_child_name(GTK_STACK(hs->page_stack), ne->key);
+        if (strcmp(ne->key, "power") == 0) {
+            hs_activate_power_embed(hs);
+        } else {
+            hs_stop_child_in_box(hs->pwr_xfce_wrap, &hs->pwr_cur_socket, &hs->pwr_child_pid);
+        }
     }
 
-    if (enter_mobile_detail && hs->narrow_mode) {
-        hs->mobile_in_detail = true;
-    }
+    if (enter_mobile_detail && hs->narrow_mode) hs->mobile_in_detail = true;
     update_responsive_layout(hs);
 }
 
@@ -692,7 +837,7 @@ static void on_nav_row_activated(GtkListBox *lb, GtkListBoxRow *row, gpointer da
 static void on_nav_row_selected(GtkListBox *lb, GtkListBoxRow *row, gpointer data) {
     (void)lb;
     HikmahSettings *hs = (HikmahSettings *)data;
-    if (!row || hs->narrow_mode) return; /* In wide mode, selection immediately shows right pane */
+    if (!row || hs->narrow_mode) return;
     int idx = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row), "nav-idx")) - 1;
     if (idx >= 0) open_nav_entry(hs, idx, false);
 }
@@ -716,11 +861,10 @@ static void on_search_changed(GtkEntry *e, gpointer data) {
     }
 }
 
-static void add_sidebar_section_header(HikmahSettings *hs, const char *title) {
-    GtkWidget *lbl = gtk_label_new(title);
-    gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
-    gtk_style_context_add_class(gtk_widget_get_style_context(lbl), "hs-nav-hdr");
-    gtk_container_add(GTK_CONTAINER(hs->nav_list), lbl);
+static void add_sidebar_hr(HikmahSettings *hs) {
+    GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sep), "hs-nav-hr");
+    gtk_container_add(GTK_CONTAINER(hs->nav_list), sep);
     GList *ch = gtk_container_get_children(GTK_CONTAINER(hs->nav_list));
     GtkWidget *lbr = GTK_WIDGET(g_list_last(ch)->data);
     g_list_free(ch);
@@ -759,6 +903,11 @@ static void add_sidebar_item(HikmahSettings *hs, const char *key, const char *ic
     gtk_box_pack_start(GTK_BOX(row), ic, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), col, TRUE, TRUE, 0);
 
+    if (is_xfce && xfce_idx >= 0 && hs->xfce_mods[xfce_idx].requires_pass) {
+        GtkWidget *lk = hs_make_icon("changes-prevent-symbolic", 14);
+        gtk_box_pack_end(GTK_BOX(row), lk, FALSE, FALSE, 0);
+    }
+
     gtk_container_add(GTK_CONTAINER(hs->nav_list), row);
     GList *ch = gtk_container_get_children(GTK_CONTAINER(hs->nav_list));
     GtkWidget *lbr = GTK_WIDGET(g_list_last(ch)->data);
@@ -769,7 +918,9 @@ static void add_sidebar_item(HikmahSettings *hs, const char *key, const char *ic
 
 static void on_win_destroy(GtkWidget *w, gpointer data) {
     (void)w;
-    xfce_stop_embedded_child((HikmahSettings *)data);
+    HikmahSettings *hs = (HikmahSettings *)data;
+    hs_stop_child_in_box(hs->xfce_socket_wrap, &hs->xfce_cur_socket, &hs->xfce_child_pid);
+    hs_stop_child_in_box(hs->pwr_xfce_wrap,    &hs->pwr_cur_socket,  &hs->pwr_child_pid);
     gtk_main_quit();
 }
 
@@ -778,6 +929,9 @@ int main(int argc, char **argv) {
 
     HikmahSettings hs;
     memset(&hs, 0, sizeof(hs));
+    hs.pending_locked_mod = -1;
+    hs.pwr_xfce_idx = -1;
+
     const char *un = g_get_user_name();
     const char *hd = g_get_home_dir();
     snprintf(hs.user_name, sizeof(hs.user_name), "%s", (un && un[0]) ? un : "admin");
@@ -806,11 +960,18 @@ int main(int argc, char **argv) {
     hs_load_config(&hs);
     scan_xfce_pluggable_modules(&hs);
 
-    /* Main Window — Official Name: "Settings" */
+    /* Identify official XFCE modules promoted directly into primary Settings slots */
+    int idx_display = find_xfce_mod_by_hint(&hs, "display-settings", "xfce-display");
+    int idx_power   = find_xfce_mod_by_hint(&hs, "power-manager", "xfce4-power-manager");
+    int idx_access  = find_xfce_mod_by_hint(&hs, "accessibility", "xfce4-accessibility");
+    if (idx_display >= 0) hs.xfce_mods[idx_display].claimed = true;
+    if (idx_power   >= 0) { hs.xfce_mods[idx_power].claimed = true; hs.pwr_xfce_idx = idx_power; }
+    if (idx_access  >= 0) hs.xfce_mods[idx_access].claimed  = true;
+
     hs.win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(hs.win, "hikmah-settings-win");
     gtk_window_set_title(GTK_WINDOW(hs.win), "Settings");
-    gtk_window_set_default_size(GTK_WINDOW(hs.win), 880, 580);
+    gtk_window_set_default_size(GTK_WINDOW(hs.win), 900, 600);
     gtk_window_set_icon_name(GTK_WINDOW(hs.win), "preferences-system");
     g_signal_connect(hs.win, "destroy",         G_CALLBACK(on_win_destroy),       &hs);
     g_signal_connect(hs.win, "size-allocate",   G_CALLBACK(on_win_size_allocate), &hs);
@@ -819,7 +980,7 @@ int main(int argc, char **argv) {
     hs.root_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_add(GTK_CONTAINER(hs.win), hs.root_box);
 
-    /* Narrow/Android Mode Top Bar (<- Back + Setting Title; auto-hidden on wide desktop!) */
+    /* Narrow/Android Mode Top Bar (<- Back + Setting Title) */
     hs.top_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_widget_set_name(hs.top_bar, "hs-topbar");
     gtk_widget_set_no_show_all(hs.top_bar, TRUE);
@@ -835,14 +996,13 @@ int main(int argc, char **argv) {
     gtk_widget_hide(hs.top_bar);
     gtk_box_pack_start(GTK_BOX(hs.root_box), hs.top_bar, FALSE, FALSE, 0);
 
-    /* Main Responsive Horizontal Split */
     hs.content_split = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_box_pack_start(GTK_BOX(hs.root_box), hs.content_split, TRUE, TRUE, 0);
 
-    /* ---- LEFT PANE: Search + Complete Settings List ---- */
+    /* ---- LEFT PANE ---- */
     hs.sidebar_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_name(hs.sidebar_wrap, "hs-sidebar-wrap");
-    gtk_widget_set_size_request(hs.sidebar_wrap, 250, -1);
+    gtk_widget_set_size_request(hs.sidebar_wrap, 254, -1);
 
     GtkWidget *sbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_container_set_border_width(GTK_CONTAINER(sbox), 8);
@@ -863,68 +1023,136 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(hs.sidebar_wrap), nsc, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(hs.content_split), hs.sidebar_wrap, FALSE, FALSE, 0);
 
-    /* ---- RIGHT PANE: Native Pages Stack + Embedded XFCE GtkSocket Host ---- */
+    /* ---- RIGHT PANE ---- */
     hs.right_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     hs.page_stack = gtk_stack_new();
     gtk_stack_set_transition_type(GTK_STACK(hs.page_stack), GTK_STACK_TRANSITION_TYPE_NONE);
     gtk_box_pack_start(GTK_BOX(hs.right_wrap), hs.page_stack, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(hs.content_split), hs.right_wrap, TRUE, TRUE, 0);
 
-    /* Register Group 1: Hikmah Native Core Settings */
-    add_sidebar_section_header(&hs, "SETTINGS");
-    add_sidebar_item(&hs, "appearance", "preferences-desktop-theme-symbolic", "Appearance",
-                     "Light/Dark, Wallpaper, Icons, Cursors", "theme dark light wallpaper icons cursors tango font", false, -1);
-    add_sidebar_item(&hs, "taskbar", "preferences-desktop-symbolic", "Taskbar & Start Menu",
-                     "Dock, Notifications, Shell Color", "taskbar dock start menu tint color lock peek dnd", false, -1);
+    /* ---- EXACT REQUESTED SIDEBAR ORDER ---- */
+    /* 1. Network & Internet (TOP!) */
     add_sidebar_item(&hs, "network", "network-wired-symbolic", "Network & Internet",
-                     "Ethernet, Wi-Fi, Hotspot, Airplane", "network internet wifi ethernet ip dhcp hotspot airplane", false, -1);
-    if (hs.has_bt) {
-        add_sidebar_item(&hs, "bluetooth", "bluetooth-active-symbolic", "Bluetooth",
-                         "Audio, Devices, Pairing", "bluetooth pair headphones speaker wireless", false, -1);
+                     "Ethernet, Wi-Fi, Hotspot, Airplane & Bluetooth",
+                     "network internet wifi ethernet ip dhcp hotspot airplane bluetooth", false, -1);
+
+    /* 2. Appearance (Moved below Network & Internet!) */
+    add_sidebar_item(&hs, "appearance", "preferences-desktop-theme-symbolic", "Appearance",
+                     "Light/Dark, Accent Color, Wallpaper, Icons",
+                     "appearance theme dark light accent color wallpaper icons cursors tango font", false, -1);
+
+    /* 3. Taskbar & Start Menu */
+    add_sidebar_item(&hs, "taskbar", "preferences-desktop-symbolic", "Taskbar & Start Menu",
+                     "Dock, Notifications, Shell Tint",
+                     "taskbar dock start menu tint color lock peek dnd", false, -1);
+
+    /* 4. Applications (NEW GUI Apps Manager: Open / Update / Uninstall / Info) */
+    add_sidebar_item(&hs, "applications", "system-software-install-symbolic", "Applications",
+                     "Installed GUI Apps, Update, Uninstall",
+                     "applications apps software installed uninstall update open info", false, -1);
+
+    /* 5. Display (Official XFCE Display embedded natively!) */
+    if (idx_display >= 0) {
+        add_sidebar_item(&hs, "display", "video-display-symbolic", "Display",
+                         "Resolution, Monitors, Refresh Rate",
+                         "display screen monitor resolution scale refresh xrandr", true, idx_display);
     }
-    add_sidebar_item(&hs, "display", "video-display-symbolic", "Display & Sound",
-                     "Resolution, Eye Comfort, Volume", "display screen resolution brightness eye comfort night light sound volume audio", false, -1);
+
+    /* 6. Sound (Separate Sound Settings!) */
+    add_sidebar_item(&hs, "sound", "audio-volume-high-symbolic", "Sound",
+                     "Volume, Microphone & Audio Mixer",
+                     "sound audio volume speaker headphone mic mixer pulseaudio alsa", false, -1);
+
+    /* 7. Power & Battery (Our Power Mode + Official XFCE Power Manager below!) */
     add_sidebar_item(&hs, "power", "battery-good-symbolic", "Power & Battery",
-                     "Power Mode, Screen Timeout", "power battery saving performance sleep timeout", false, -1);
-    add_sidebar_item(&hs, "accessibility", "preferences-desktop-accessibility-symbolic", "Accessibility",
-                     "Large Text, Large Cursor", "accessibility vision text font size cursor zoom", false, -1);
+                     "Power Mode & System Power Manager",
+                     "power battery saving performance sleep timeout display off", false, -1);
+
+    /* 8. Accessibility (Official XFCE Accessibility embedded natively!) */
+    if (idx_access >= 0) {
+        add_sidebar_item(&hs, "accessibility", "preferences-desktop-accessibility-symbolic", "Accessibility",
+                         "Keyboard, Mouse & Vision Assistance",
+                         "accessibility vision assist keyboard mouse sticky keys", true, idx_access);
+    }
+
+    /* 9. Accounts & Privacy */
     add_sidebar_item(&hs, "accounts", "system-users-symbolic", "Accounts & Privacy",
-                     "Users, Password, chmod 700", "accounts user password privacy chmod 700 security", false, -1);
+                     "Users, Password & chmod 700 Privacy",
+                     "accounts user password privacy chmod 700 security", false, -1);
+
+    /* 10. Time & Language */
     add_sidebar_item(&hs, "time", "preferences-system-time-symbolic", "Time & Language",
-                     "Clock, Time Zone, Region", "time date clock timezone ist language region", false, -1);
+                     "Clock, Time Zone & Regional Format",
+                     "time date clock timezone ist language region", false, -1);
+
+    /* 11. Updates & Backup */
     add_sidebar_item(&hs, "updates", "software-update-available-symbolic", "Updates & Backup",
-                     "Store Updates, Backup, Restart", "updates backup restore shell restart", false, -1);
+                     "Updates, Settings Backup & Shell Restart",
+                     "updates backup restore shell restart", false, -1);
+
+    /* 12. About Device */
     add_sidebar_item(&hs, "about", "help-about-symbolic", "About Device",
-                     "Specs, Storage, Hikmah OS", "about specs storage disk cpu ram kernel version", false, -1);
+                     "Specs, Storage & Hikmah OS",
+                     "about specs storage disk cpu ram kernel version", false, -1);
 
     /* Add Native Pages to Stack */
-    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_appearance_page(&hs),    "appearance");
-    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_taskbar_page(&hs),       "taskbar");
-    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_network_page(&hs),       "network");
-    if (hs.has_bt) gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_bluetooth_page(&hs), "bluetooth");
-    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_display_sound_page(&hs), "display");
-    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_power_page(&hs),         "power");
-    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_accessibility_page(&hs), "accessibility");
-    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_accounts_page(&hs),      "accounts");
-    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_time_page(&hs),          "time");
-    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_updates_page(&hs),       "updates");
-    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_about_page(&hs),         "about");
+    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_network_page(&hs),    "network");
+    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_appearance_page(&hs), "appearance");
+    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_taskbar_page(&hs),    "taskbar");
+    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_apps_page(&hs),       "applications");
+    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_sound_page(&hs),      "sound");
+    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_power_page(&hs),      "power");
+    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_accounts_page(&hs),   "accounts");
+    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_time_page(&hs),       "time");
+    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_updates_page(&hs),    "updates");
+    gtk_stack_add_named(GTK_STACK(hs.page_stack), hs_build_about_page(&hs),      "about");
 
-    /* Embedded XFCE Settings Host Page (Single shared GtkSocket page!) */
-    hs.xfce_page_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_container_set_border_width(GTK_CONTAINER(hs.xfce_page_box), 12);
-    hs.xfce_hdr_lbl = gtk_label_new("System Module");
+    /* Embedded XFCE Settings Host Page + Password Gate for Window Manager */
+    hs.xfce_page_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(hs.xfce_page_box), 16);
+    gtk_widget_set_margin_top(hs.xfce_page_box, 6);
+    hs.xfce_hdr_lbl = gtk_label_new("System Setting");
     gtk_label_set_xalign(GTK_LABEL(hs.xfce_hdr_lbl), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(hs.xfce_hdr_lbl), "hs-page-title");
-    hs.xfce_socket_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_pack_start(GTK_BOX(hs.xfce_page_box), hs.xfce_hdr_lbl, FALSE, FALSE, 2);
+
+    /* Password Lock Card (Shown only when Window Manager / Tweaks is locked!) */
+    hs.xfce_lock_box = hs_make_card();
+    gtk_widget_set_no_show_all(hs.xfce_lock_box, TRUE);
+    gtk_box_pack_start(GTK_BOX(hs.xfce_lock_box),
+        hs_make_row_text("Administrator Authentication Required",
+                         "Window Manager settings are protected to preserve desktop border styling. Enter your password to unlock."),
+        FALSE, FALSE, 4);
+    GtkWidget *pw_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    hs.xfce_pass_entry = gtk_entry_new();
+    gtk_widget_set_name(hs.xfce_pass_entry, "hs-search");
+    gtk_entry_set_visibility(GTK_ENTRY(hs.xfce_pass_entry), FALSE);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(hs.xfce_pass_entry), "Enter your password...");
+    g_signal_connect(hs.xfce_pass_entry, "key-press-event", G_CALLBACK(on_wm_pass_key), &hs);
+    GtkWidget *ubtn = gtk_button_new_with_label("Unlock");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ubtn), "hs-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ubtn), "primary");
+    g_signal_connect(ubtn, "clicked", G_CALLBACK(on_wm_unlock_clicked), &hs);
+    gtk_box_pack_start(GTK_BOX(pw_row), hs.xfce_pass_entry, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(pw_row), ubtn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hs.xfce_lock_box), pw_row, FALSE, FALSE, 4);
+    hs.xfce_pass_err_lbl = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(hs.xfce_pass_err_lbl), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs.xfce_pass_err_lbl), "hs-err-lbl");
+    gtk_box_pack_start(GTK_BOX(hs.xfce_lock_box), hs.xfce_pass_err_lbl, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(hs.xfce_page_box), hs.xfce_lock_box, FALSE, FALSE, 8);
+
+    hs.xfce_socket_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_pack_start(GTK_BOX(hs.xfce_page_box), hs.xfce_socket_wrap, TRUE, TRUE, 0);
     gtk_stack_add_named(GTK_STACK(hs.page_stack), hs.xfce_page_box, "xfce-embed");
 
-    /* Register Group 2: ALL Native XFCE4 Settings Manager Modules (Embedded Inside Right Pane!) */
-    if (hs.xfce_count > 0) {
-        add_sidebar_section_header(&hs, "SYSTEM MODULES (XFCE)");
+    /* Single Clean <hr> Divider after About Device -> Remaining XFCE Modules Listed Below! */
+    int extra_xfce = 0;
+    for (int i = 0; i < hs.xfce_count; i++) if (!hs.xfce_mods[i].claimed) extra_xfce++;
+    if (extra_xfce > 0) {
+        add_sidebar_hr(&hs);
         for (int i = 0; i < hs.xfce_count; i++) {
+            if (hs.xfce_mods[i].claimed) continue;
             char xkey[160];
             snprintf(xkey, sizeof(xkey), "xfce:%s", hs.xfce_mods[i].id);
             add_sidebar_item(&hs, xkey, hs.xfce_mods[i].icon,
@@ -935,8 +1163,8 @@ int main(int argc, char **argv) {
 
     hs_apply_app_css(&hs);
 
-    /* Deep-link CLI routing: hikmah-settings [appearance|taskbar|network|accounts|display|about] */
-    int target_idx = 0;
+    /* Deep-link CLI routing: settings [network|appearance|taskbar|applications|display|sound|power|accounts|about] */
+    int target_idx = 0; /* Defaults to Network & Internet (#1)! */
     if (argc > 1 && argv[1][0]) {
         for (int i = 0; i < hs.nav_count; i++) {
             if (strcasecmp(hs.navs[i].key, argv[1]) == 0) { target_idx = i; break; }
@@ -945,6 +1173,7 @@ int main(int argc, char **argv) {
 
     gtk_widget_show_all(hs.win);
     gtk_widget_hide(hs.top_bar);
+    gtk_widget_hide(hs.xfce_lock_box);
     if (target_idx < hs.nav_count && hs.navs[target_idx].row) {
         gtk_list_box_select_row(GTK_LIST_BOX(hs.nav_list), GTK_LIST_BOX_ROW(hs.navs[target_idx].row));
         open_nav_entry(&hs, target_idx, false);

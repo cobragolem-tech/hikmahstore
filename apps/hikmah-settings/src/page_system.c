@@ -1,12 +1,149 @@
 /*
- * Hikmah Settings — Native Android-Style System Pages:
- *   Taskbar, Network, Bluetooth, Display & Sound, Power & Battery,
- *   Accessibility, Accounts & Privacy, Time & Language, Updates & Backup, About
+ * Hikmah Settings — System Pages (v1.1.0):
+ *   - Network & Internet (Ethernet, Wi-Fi, Hotspot, Airplane Mode & Bluetooth integrated!)
+ *   - Taskbar & Start Menu
+ *   - Sound (Separate full Output + Input + Mute + Test Sound + PulseAudio/XFCE Mixer)
+ *   - Power & Battery (Our Power Mode cards + Official XFCE4 Power Manager embedded below!)
+ *   - Accounts & Privacy
+ *   - Time & Language
+ *   - Updates & Backup
+ *   - About Device
  */
 
 #include "hikmah-settings.h"
 
-/* ==================== 1. TASKBAR & START MENU ==================== */
+/* ==================== 1. NETWORK & INTERNET (WITH BLUETOOTH!) ==================== */
+static void refresh_net_ui(HikmahSettings *hs) {
+    char ip[160] = "";
+    hs_run_capture("ip -4 -o addr show scope global 2>/dev/null | awk '{print $2 \": \" $4}' | head -n1", ip, sizeof(ip));
+    if (hs->net_status_lbl) gtk_label_set_text(GTK_LABEL(hs->net_status_lbl), ip[0] ? "Connected" : "Disconnected");
+    if (hs->net_ip_lbl) gtk_label_set_text(GTK_LABEL(hs->net_ip_lbl), ip[0] ? ip : "No active IPv4 address");
+
+    if (hs->bt_status_lbl) {
+        if (!hs->has_bt) {
+            gtk_label_set_text(GTK_LABEL(hs->bt_status_lbl), "No Bluetooth adapter detected on this PC");
+        } else {
+            char bout[128] = "";
+            hs_run_capture("bluetoothctl show 2>/dev/null | grep -i 'Powered:' | head -n1 || true", bout, sizeof(bout));
+            gtk_label_set_text(GTK_LABEL(hs->bt_status_lbl),
+                strcasestr(bout, "yes") ? "Bluetooth On — Ready" : "Bluetooth Off");
+        }
+    }
+}
+
+static void on_net_refresh(GtkWidget *b, gpointer d) { (void)b; refresh_net_ui((HikmahSettings *)d); }
+static void on_net_dhcp(GtkWidget *b, gpointer d) {
+    (void)b;
+    hs_spawn_bg("x-terminal-emulator -e sh -c 'sudo dhclient -v; ip -4 addr; echo; read -p \"Press Enter...\" _'");
+    refresh_net_ui((HikmahSettings *)d);
+}
+static void on_net_ping(GtkWidget *b, gpointer d) {
+    (void)b; (void)d;
+    hs_spawn_bg("x-terminal-emulator -e sh -c 'ping -c 4 1.1.1.1; echo; read -p \"Press Enter...\" _'");
+}
+static gboolean on_sw_airplane(GtkSwitch *s, gboolean st, gpointer d) {
+    (void)s;
+    HikmahSettings *hs = (HikmahSettings *)d;
+    hs->airplane_on = st;
+    hs_spawn_bg(st
+        ? "(sudo -n rfkill block wifi wwan 2>/dev/null || true); (sudo -n nmcli radio wifi off 2>/dev/null || true)"
+        : "(sudo -n rfkill unblock wifi wwan 2>/dev/null || true); (sudo -n nmcli radio wifi on 2>/dev/null || true)");
+    hs_save_and_enforce(hs);
+    return FALSE;
+}
+static gboolean on_sw_bt(GtkSwitch *s, gboolean st, gpointer d) {
+    (void)s;
+    hs_spawn_bg(st ? "bluetoothctl power on 2>/dev/null || true" : "bluetoothctl power off 2>/dev/null || true");
+    refresh_net_ui((HikmahSettings *)d);
+    return FALSE;
+}
+static void on_bt_scan_btn(GtkWidget *b, gpointer d) {
+    (void)b; (void)d;
+    hs_spawn_bg("bluetoothctl --timeout 5 scan on 2>/dev/null || true");
+}
+
+GtkWidget *hs_build_network_page(HikmahSettings *hs) {
+    GtkWidget *inner = NULL;
+    GtkWidget *page = hs_wrap_page("Network & Internet", "Ethernet, Wi-Fi, Hotspot, Airplane Mode & Bluetooth", &inner);
+
+    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Connection Status"), FALSE, FALSE, 0);
+    GtkWidget *c1 = hs_make_card();
+    GtkWidget *r1 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_box_pack_start(GTK_BOX(r1), hs_make_row_text("State", "Live Linux network interface status"), TRUE, TRUE, 0);
+    hs->net_status_lbl = gtk_label_new("Checking...");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->net_status_lbl), "hs-row-title");
+    gtk_box_pack_end(GTK_BOX(r1), hs->net_status_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(c1), r1, FALSE, FALSE, 0);
+    hs_add_card_sep(c1);
+
+    GtkWidget *r2 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_box_pack_start(GTK_BOX(r2), hs_make_row_text("IPv4 Address", NULL), TRUE, TRUE, 0);
+    hs->net_ip_lbl = gtk_label_new("...");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->net_ip_lbl), "hs-row-sub");
+    gtk_box_pack_end(GTK_BOX(r2), hs->net_ip_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(c1), r2, FALSE, FALSE, 0);
+    hs_add_card_sep(c1);
+
+    GtkWidget *brow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *b1 = gtk_button_new_with_label("Refresh");
+    GtkWidget *b2 = gtk_button_new_with_label("Renew DHCP");
+    GtkWidget *b3 = gtk_button_new_with_label("Ping Test");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b1), "hs-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b2), "hs-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b3), "hs-btn");
+    g_signal_connect(b1, "clicked", G_CALLBACK(on_net_refresh), hs);
+    g_signal_connect(b2, "clicked", G_CALLBACK(on_net_dhcp),    hs);
+    g_signal_connect(b3, "clicked", G_CALLBACK(on_net_ping),    hs);
+    gtk_box_pack_start(GTK_BOX(brow), b1, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(brow), b2, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(brow), b3, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(c1), brow, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Wireless, Hotspot & Bluetooth"), FALSE, FALSE, 0);
+    GtkWidget *c2 = hs_make_card();
+    gtk_box_pack_start(GTK_BOX(c2), hs_make_switch_row("Airplane Mode", "Disable Wi-Fi & mobile radios (Bluetooth remains independent)", hs->airplane_on, G_CALLBACK(on_sw_airplane), hs), FALSE, FALSE, 0);
+
+    if (hs->has_wifi) {
+        hs_add_card_sep(c2);
+        GtkWidget *wrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gtk_box_pack_start(GTK_BOX(wrow), hs_make_row_text("Wi-Fi & Hotspot", "Quick scan/connect/hotspot via Control Center or open Network Editor"), TRUE, TRUE, 0);
+        GtkWidget *wb = gtk_button_new_with_label("Advanced Networks");
+        gtk_style_context_add_class(gtk_widget_get_style_context(wb), "hs-btn");
+        g_signal_connect_swapped(wb, "clicked", G_CALLBACK(hs_spawn_bg), "nm-connection-editor 2>/dev/null || true");
+        gtk_box_pack_end(GTK_BOX(wrow), wb, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(c2), wrow, FALSE, FALSE, 0);
+    }
+
+    hs_add_card_sep(c2);
+    if (hs->has_bt) {
+        gtk_box_pack_start(GTK_BOX(c2), hs_make_switch_row("Bluetooth", "Enable or disable wireless audio & Bluetooth devices", true, G_CALLBACK(on_sw_bt), hs), FALSE, FALSE, 0);
+        GtkWidget *btrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        hs->bt_status_lbl = gtk_label_new("Checking Bluetooth...");
+        gtk_label_set_xalign(GTK_LABEL(hs->bt_status_lbl), 0.0f);
+        gtk_style_context_add_class(gtk_widget_get_style_context(hs->bt_status_lbl), "hs-row-sub");
+        GtkWidget *bs = gtk_button_new_with_label("Scan (5s)");
+        gtk_style_context_add_class(gtk_widget_get_style_context(bs), "hs-btn");
+        g_signal_connect(bs, "clicked", G_CALLBACK(on_bt_scan_btn), hs);
+        gtk_box_pack_start(GTK_BOX(btrow), hs->bt_status_lbl, TRUE, TRUE, 0);
+        gtk_box_pack_end(GTK_BOX(btrow), bs, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(c2), btrow, FALSE, FALSE, 2);
+    } else {
+        GtkWidget *btrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        hs->bt_status_lbl = gtk_label_new("No Bluetooth adapter detected on this PC");
+        gtk_label_set_xalign(GTK_LABEL(hs->bt_status_lbl), 0.0f);
+        gtk_style_context_add_class(gtk_widget_get_style_context(hs->bt_status_lbl), "hs-row-sub");
+        gtk_box_pack_start(GTK_BOX(btrow), hs_make_row_text("Bluetooth", NULL), FALSE, FALSE, 0);
+        gtk_box_pack_end(GTK_BOX(btrow), hs->bt_status_lbl, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(c2), btrow, FALSE, FALSE, 0);
+    }
+    gtk_box_pack_start(GTK_BOX(inner), c2, FALSE, FALSE, 0);
+
+    refresh_net_ui(hs);
+    return page;
+}
+
+/* ==================== 2. TASKBAR & START MENU ==================== */
 static gboolean on_sw_lock(GtkSwitch *s, gboolean st, gpointer d) { (void)s; HikmahSettings *hs = d; hs->locked = st; hs_save_and_enforce(hs); return FALSE; }
 static gboolean on_sw_peek(GtkSwitch *s, gboolean st, gpointer d) { (void)s; HikmahSettings *hs = d; hs->enable_hover_peek = st; hs_save_and_enforce(hs); return FALSE; }
 static gboolean on_sw_dnd(GtkSwitch *s, gboolean st, gpointer d)  { (void)s; HikmahSettings *hs = d; hs->dnd_enabled = st; hs_save_and_enforce(hs); return FALSE; }
@@ -95,207 +232,48 @@ GtkWidget *hs_build_taskbar_page(HikmahSettings *hs) {
     return page;
 }
 
-/* ==================== 2. NETWORK & INTERNET ==================== */
-static void refresh_net_ui(HikmahSettings *hs) {
-    char ip[160] = "";
-    hs_run_capture("ip -4 -o addr show scope global 2>/dev/null | awk '{print $2 \": \" $4}' | head -n1", ip, sizeof(ip));
-    if (hs->net_status_lbl) gtk_label_set_text(GTK_LABEL(hs->net_status_lbl), ip[0] ? "Connected" : "Disconnected");
-    if (hs->net_ip_lbl) gtk_label_set_text(GTK_LABEL(hs->net_ip_lbl), ip[0] ? ip : "No active IPv4 address");
-}
-
-static void on_net_refresh(GtkWidget *b, gpointer d) { (void)b; refresh_net_ui((HikmahSettings *)d); }
-static void on_net_dhcp(GtkWidget *b, gpointer d) {
-    (void)b;
-    hs_spawn_bg("x-terminal-emulator -e sh -c 'sudo dhclient -v; ip -4 addr; echo; read -p \"Press Enter...\" _'");
-    refresh_net_ui((HikmahSettings *)d);
-}
-static void on_net_ping(GtkWidget *b, gpointer d) {
-    (void)b; (void)d;
-    hs_spawn_bg("x-terminal-emulator -e sh -c 'ping -c 4 1.1.1.1; echo; read -p \"Press Enter...\" _'");
-}
-static gboolean on_sw_airplane(GtkSwitch *s, gboolean st, gpointer d) {
-    (void)s;
-    HikmahSettings *hs = (HikmahSettings *)d;
-    hs->airplane_on = st;
-    hs_spawn_bg(st
-        ? "(sudo -n rfkill block wifi wwan 2>/dev/null || true); (sudo -n nmcli radio wifi off 2>/dev/null || true)"
-        : "(sudo -n rfkill unblock wifi wwan 2>/dev/null || true); (sudo -n nmcli radio wifi on 2>/dev/null || true)");
-    hs_save_and_enforce(hs);
-    return FALSE;
-}
-
-GtkWidget *hs_build_network_page(HikmahSettings *hs) {
-    GtkWidget *inner = NULL;
-    GtkWidget *page = hs_wrap_page("Network & Internet", "Wired Ethernet, Wi-Fi, Hotspot & Airplane Mode", &inner);
-
-    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Connection Status"), FALSE, FALSE, 0);
-    GtkWidget *c1 = hs_make_card();
-    GtkWidget *r1 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_box_pack_start(GTK_BOX(r1), hs_make_row_text("State", "Live Linux network interface status"), TRUE, TRUE, 0);
-    hs->net_status_lbl = gtk_label_new("Checking...");
-    gtk_style_context_add_class(gtk_widget_get_style_context(hs->net_status_lbl), "hs-row-title");
-    gtk_box_pack_end(GTK_BOX(r1), hs->net_status_lbl, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(c1), r1, FALSE, FALSE, 0);
-    hs_add_card_sep(c1);
-
-    GtkWidget *r2 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_box_pack_start(GTK_BOX(r2), hs_make_row_text("IPv4 Address", NULL), TRUE, TRUE, 0);
-    hs->net_ip_lbl = gtk_label_new("...");
-    gtk_style_context_add_class(gtk_widget_get_style_context(hs->net_ip_lbl), "hs-row-sub");
-    gtk_box_pack_end(GTK_BOX(r2), hs->net_ip_lbl, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(c1), r2, FALSE, FALSE, 0);
-    hs_add_card_sep(c1);
-
-    GtkWidget *brow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    GtkWidget *b1 = gtk_button_new_with_label("Refresh");
-    GtkWidget *b2 = gtk_button_new_with_label("Renew DHCP");
-    GtkWidget *b3 = gtk_button_new_with_label("Ping Test");
-    gtk_style_context_add_class(gtk_widget_get_style_context(b1), "hs-btn");
-    gtk_style_context_add_class(gtk_widget_get_style_context(b2), "hs-btn");
-    gtk_style_context_add_class(gtk_widget_get_style_context(b3), "hs-btn");
-    g_signal_connect(b1, "clicked", G_CALLBACK(on_net_refresh), hs);
-    g_signal_connect(b2, "clicked", G_CALLBACK(on_net_dhcp),    hs);
-    g_signal_connect(b3, "clicked", G_CALLBACK(on_net_ping),    hs);
-    gtk_box_pack_start(GTK_BOX(brow), b1, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(brow), b2, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(brow), b3, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(c1), brow, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
-
-    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Wireless Controls"), FALSE, FALSE, 0);
-    GtkWidget *c2 = hs_make_card();
-    gtk_box_pack_start(GTK_BOX(c2), hs_make_switch_row("Airplane Mode", "Disable Wi-Fi & mobile radios (Bluetooth remains independent)", hs->airplane_on, G_CALLBACK(on_sw_airplane), hs), FALSE, FALSE, 0);
-    if (hs->has_wifi) {
-        hs_add_card_sep(c2);
-        GtkWidget *wrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-        gtk_box_pack_start(GTK_BOX(wrow), hs_make_row_text("Wi-Fi & Hotspot", "Use quick Wi-Fi & Hotspot controls in the taskbar Control Center or open nm-connection-editor"), TRUE, TRUE, 0);
-        GtkWidget *wb = gtk_button_new_with_label("Advanced Networks");
-        gtk_style_context_add_class(gtk_widget_get_style_context(wb), "hs-btn");
-        g_signal_connect_swapped(wb, "clicked", G_CALLBACK(hs_spawn_bg), "nm-connection-editor 2>/dev/null || true");
-        gtk_box_pack_end(GTK_BOX(wrow), wb, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(c2), wrow, FALSE, FALSE, 0);
-    }
-    gtk_box_pack_start(GTK_BOX(inner), c2, FALSE, FALSE, 0);
-
-    refresh_net_ui(hs);
-    return page;
-}
-
-/* ==================== 3. BLUETOOTH (FLEXIBLE) ==================== */
-static void on_bt_scan(GtkWidget *b, gpointer d) {
-    (void)b; (void)d;
-    hs_spawn_bg("bluetoothctl --timeout 5 scan on 2>/dev/null || true");
-}
-static gboolean on_bt_sw(GtkSwitch *s, gboolean st, gpointer d) {
-    (void)s; (void)d;
-    hs_spawn_bg(st ? "bluetoothctl power on 2>/dev/null || true" : "bluetoothctl power off 2>/dev/null || true");
-    return FALSE;
-}
-
-GtkWidget *hs_build_bluetooth_page(HikmahSettings *hs) {
-    GtkWidget *inner = NULL;
-    GtkWidget *page = hs_wrap_page("Bluetooth", "Manage wireless headphones, speakers & paired devices", &inner);
-
-    GtkWidget *c1 = hs_make_card();
-    gtk_box_pack_start(GTK_BOX(c1), hs_make_switch_row("Bluetooth Radio", "Enable or disable Bluetooth adapter", true, G_CALLBACK(on_bt_sw), hs), FALSE, FALSE, 0);
-    hs_add_card_sep(c1);
-    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_box_pack_start(GTK_BOX(row), hs_make_row_text("Discover Devices", "Scan nearby devices or manage via Control Center"), TRUE, TRUE, 0);
-    GtkWidget *sb = gtk_button_new_with_label("Scan (5s)");
-    gtk_style_context_add_class(gtk_widget_get_style_context(sb), "hs-btn");
-    g_signal_connect(sb, "clicked", G_CALLBACK(on_bt_scan), hs);
-    gtk_box_pack_end(GTK_BOX(row), sb, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(c1), row, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
-    return page;
-}
-
-/* ==================== 4. DISPLAY & SOUND ==================== */
-static void on_apply_res(GtkWidget *b, gpointer d) {
-    (void)b;
-    HikmahSettings *hs = (HikmahSettings *)d;
-    gchar *mode = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(hs->res_combo));
-    if (mode && mode[0]) {
-        gchar *cmd = g_strdup_printf(
-            "OUT=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}'); "
-            "xrandr --output \"$OUT\" --mode %s 2>/dev/null || xrandr -s %s 2>/dev/null || true", mode, mode);
-        hs_spawn_bg(cmd);
-        g_free(cmd);
-    }
-    g_free(mode);
-}
-
-static gboolean on_sw_eye(GtkSwitch *s, gboolean st, gpointer d) {
-    (void)s;
-    HikmahSettings *hs = (HikmahSettings *)d;
-    hs->eye_comfort_on = st;
-    hs_spawn_bg(st
-        ? "OUT=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}'); [ -n \"$OUT\" ] && xrandr --output \"$OUT\" --gamma 1.0:0.86:0.68 2>/dev/null || true"
-        : "OUT=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}'); [ -n \"$OUT\" ] && xrandr --output \"$OUT\" --gamma 1.0:1.0:1.0 2>/dev/null || true");
-    hs_save_and_enforce(hs);
-    return FALSE;
-}
-
+/* ==================== 3. SOUND (DEDICATED OUTPUT, INPUT & XFCE/PULSE MIXER) ==================== */
 static void on_vol_changed(GtkRange *r, gpointer d) {
     HikmahSettings *hs = (HikmahSettings *)d;
     int v = (int)(gtk_range_get_value(r) + 0.5);
-    char cmd[128], lbl[16];
-    snprintf(cmd, sizeof(cmd), "amixer -q sset Master %d%% unmute 2>/dev/null || amixer -q sset PCM %d%% unmute 2>/dev/null || true", v, v);
+    char cmd[192], lbl[16];
+    snprintf(cmd, sizeof(cmd),
+        "pactl set-sink-volume @DEFAULT_SINK@ %d%% 2>/dev/null || "
+        "amixer -q sset Master %d%% unmute 2>/dev/null || "
+        "amixer -q sset PCM %d%% unmute 2>/dev/null || true", v, v, v);
     hs_spawn_bg(cmd);
     snprintf(lbl, sizeof(lbl), "%d%%", v);
     if (hs->vol_pct_lbl) gtk_label_set_text(GTK_LABEL(hs->vol_pct_lbl), lbl);
 }
 
-static void on_bright_changed(GtkRange *r, gpointer d) {
-    HikmahSettings *hs = (HikmahSettings *)d;
-    int v = (int)(gtk_range_get_value(r) + 0.5);
-    char cmd[128], lbl[16];
-    snprintf(cmd, sizeof(cmd), "sudo -n brightnessctl -q set %d%% 2>/dev/null || brightnessctl -q set %d%% 2>/dev/null || true", v, v);
-    hs_spawn_bg(cmd);
-    snprintf(lbl, sizeof(lbl), "%d%%", v);
-    if (hs->bright_pct_lbl) gtk_label_set_text(GTK_LABEL(hs->bright_pct_lbl), lbl);
+static void on_vol_mute_toggle(GtkWidget *b, gpointer d) {
+    (void)b; (void)d;
+    hs_spawn_bg("pactl set-sink-mute @DEFAULT_SINK@ toggle 2>/dev/null || amixer -q sset Master toggle 2>/dev/null || true");
 }
 
-GtkWidget *hs_build_display_sound_page(HikmahSettings *hs) {
+static void on_mic_changed(GtkRange *r, gpointer d) {
+    HikmahSettings *hs = (HikmahSettings *)d;
+    int v = (int)(gtk_range_get_value(r) + 0.5);
+    char cmd[192], lbl[16];
+    snprintf(cmd, sizeof(cmd),
+        "pactl set-source-volume @DEFAULT_SOURCE@ %d%% 2>/dev/null || "
+        "amixer -q sset Capture %d%% unmute 2>/dev/null || true", v, v);
+    hs_spawn_bg(cmd);
+    snprintf(lbl, sizeof(lbl), "%d%%", v);
+    if (hs->mic_pct_lbl) gtk_label_set_text(GTK_LABEL(hs->mic_pct_lbl), lbl);
+}
+
+static void on_test_sound(GtkWidget *b, gpointer d) {
+    (void)b; (void)d;
+    hs_spawn_bg("speaker-test -t sine -f 440 -l 1 2>/dev/null || true");
+}
+
+GtkWidget *hs_build_sound_page(HikmahSettings *hs) {
     GtkWidget *inner = NULL;
-    GtkWidget *page = hs_wrap_page("Display & Sound", "Resolution, Brightness, Eye Comfort & Audio Output", &inner);
+    GtkWidget *page = hs_wrap_page("Sound", "Output Volume, Microphone Input & System Audio Mixer", &inner);
 
-    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Display"), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Output (Speakers / Headphones)"), FALSE, FALSE, 0);
     GtkWidget *c1 = hs_make_card();
-    GtkWidget *rrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_box_pack_start(GTK_BOX(rrow), hs_make_row_text("Screen Resolution", "Taskbar automatically adapts to display size"), TRUE, TRUE, 0);
-    hs->res_combo = gtk_combo_box_text_new();
-    const char *modes[6] = { "1280x720", "1366x768", "1600x900", "1920x1080", "1024x768", "800x600" };
-    for (int i = 0; i < 6; i++) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(hs->res_combo), modes[i]);
-    gtk_combo_box_set_active(GTK_COMBO_BOX(hs->res_combo), 0);
-    GtkWidget *ab = gtk_button_new_with_label("Apply");
-    gtk_style_context_add_class(gtk_widget_get_style_context(ab), "hs-btn");
-    gtk_style_context_add_class(gtk_widget_get_style_context(ab), "primary");
-    g_signal_connect(ab, "clicked", G_CALLBACK(on_apply_res), hs);
-    gtk_box_pack_end(GTK_BOX(rrow), ab, FALSE, FALSE, 0);
-    gtk_box_pack_end(GTK_BOX(rrow), hs->res_combo, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(c1), rrow, FALSE, FALSE, 0);
-
-    if (hs->has_brightness) {
-        hs_add_card_sep(c1);
-        GtkWidget *brow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-        gtk_box_pack_start(GTK_BOX(brow), hs_make_row_text("Brightness", NULL), FALSE, FALSE, 0);
-        hs->bright_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 5.0, 100.0, 1.0);
-        gtk_scale_set_draw_value(GTK_SCALE(hs->bright_scale), FALSE);
-        gtk_range_set_value(GTK_RANGE(hs->bright_scale), 80.0);
-        g_signal_connect(hs->bright_scale, "value-changed", G_CALLBACK(on_bright_changed), hs);
-        hs->bright_pct_lbl = gtk_label_new("80%");
-        gtk_box_pack_start(GTK_BOX(brow), hs->bright_scale, TRUE, TRUE, 0);
-        gtk_box_pack_end(GTK_BOX(brow), hs->bright_pct_lbl, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(c1), brow, FALSE, FALSE, 0);
-    }
-
-    hs_add_card_sep(c1);
-    gtk_box_pack_start(GTK_BOX(c1), hs_make_switch_row("Eye Comfort (Blue Light Filter)", "Warm display colors to reduce eye strain", hs->eye_comfort_on, G_CALLBACK(on_sw_eye), hs), FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
-
-    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Sound"), FALSE, FALSE, 0);
-    GtkWidget *c2 = hs_make_card();
     GtkWidget *vrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_box_pack_start(GTK_BOX(vrow), hs_make_row_text("Master Volume", NULL), FALSE, FALSE, 0);
     hs->vol_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.0, 100.0, 1.0);
@@ -305,13 +283,52 @@ GtkWidget *hs_build_display_sound_page(HikmahSettings *hs) {
     hs->vol_pct_lbl = gtk_label_new("75%");
     gtk_box_pack_start(GTK_BOX(vrow), hs->vol_scale, TRUE, TRUE, 0);
     gtk_box_pack_end(GTK_BOX(vrow), hs->vol_pct_lbl, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(c2), vrow, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(c1), vrow, FALSE, FALSE, 0);
+    hs_add_card_sep(c1);
+
+    GtkWidget *brow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *bm = gtk_button_new_with_label("Mute / Unmute");
+    GtkWidget *bt = gtk_button_new_with_label("Test Sound");
+    gtk_style_context_add_class(gtk_widget_get_style_context(bm), "hs-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(bt), "hs-btn");
+    g_signal_connect(bm, "clicked", G_CALLBACK(on_vol_mute_toggle), hs);
+    g_signal_connect(bt, "clicked", G_CALLBACK(on_test_sound), hs);
+    gtk_box_pack_start(GTK_BOX(brow), bm, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(brow), bt, FALSE, FALSE, 0);
+
+    if (access("/usr/bin/pavucontrol", X_OK) == 0) {
+        GtkWidget *bp = gtk_button_new_with_label("Open Volume Mixer (PulseAudio)");
+        gtk_style_context_add_class(gtk_widget_get_style_context(bp), "hs-btn");
+        gtk_style_context_add_class(gtk_widget_get_style_context(bp), "primary");
+        g_signal_connect_swapped(bp, "clicked", G_CALLBACK(hs_spawn_bg), "/usr/bin/pavucontrol");
+        gtk_box_pack_end(GTK_BOX(brow), bp, FALSE, FALSE, 0);
+    } else {
+        GtkWidget *ba = gtk_button_new_with_label("Open ALSA Mixer");
+        gtk_style_context_add_class(gtk_widget_get_style_context(ba), "hs-btn");
+        g_signal_connect_swapped(ba, "clicked", G_CALLBACK(hs_spawn_bg), "x-terminal-emulator -e alsamixer");
+        gtk_box_pack_end(GTK_BOX(brow), ba, FALSE, FALSE, 0);
+    }
+    gtk_box_pack_start(GTK_BOX(c1), brow, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Input (Microphone)"), FALSE, FALSE, 0);
+    GtkWidget *c2 = hs_make_card();
+    GtkWidget *mrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_box_pack_start(GTK_BOX(mrow), hs_make_row_text("Microphone Level", NULL), FALSE, FALSE, 0);
+    hs->mic_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.0, 100.0, 1.0);
+    gtk_scale_set_draw_value(GTK_SCALE(hs->mic_scale), FALSE);
+    gtk_range_set_value(GTK_RANGE(hs->mic_scale), 70.0);
+    g_signal_connect(hs->mic_scale, "value-changed", G_CALLBACK(on_mic_changed), hs);
+    hs->mic_pct_lbl = gtk_label_new("70%");
+    gtk_box_pack_start(GTK_BOX(mrow), hs->mic_scale, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(mrow), hs->mic_pct_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(c2), mrow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c2, FALSE, FALSE, 0);
 
     return page;
 }
 
-/* ==================== 5. POWER & BATTERY ==================== */
+/* ==================== 4. POWER & BATTERY (OUR POWER MODE + EMBEDDED XFCE POWER MANAGER!) ==================== */
 static void on_pwr_mode_btn(GtkWidget *b, gpointer d) {
     HikmahSettings *hs = (HikmahSettings *)d;
     int m = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "pmode"));
@@ -325,27 +342,23 @@ static void on_pwr_mode_btn(GtkWidget *b, gpointer d) {
                   m == 0 ? "Switched to Power Saving mode." : (m == 2 ? "Switched to Performance Power Mode." : "Switched to Normal balanced mode."));
 }
 
-static void on_dpms_changed(GtkComboBox *cb, gpointer d) {
-    (void)d;
-    gchar *txt = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(cb));
-    if (!txt) return;
-    if (strstr(txt, "Never")) hs_spawn_bg("xset s off -dpms 2>/dev/null || true");
-    else {
-        int mins = atoi(txt);
-        if (mins > 0) {
-            char cmd[96];
-            snprintf(cmd, sizeof(cmd), "xset dpms %d %d %d 2>/dev/null || true", mins * 60, mins * 60, mins * 60);
-            hs_spawn_bg(cmd);
-        }
+void hs_activate_power_embed(HikmahSettings *hs) {
+    if (hs->pwr_xfce_idx >= 0 && hs->pwr_xfce_wrap) {
+        hs_spawn_xfce_into_box(hs, hs->pwr_xfce_idx, hs->pwr_xfce_wrap, &hs->pwr_cur_socket, &hs->pwr_child_pid);
     }
-    g_free(txt);
 }
 
 GtkWidget *hs_build_power_page(HikmahSettings *hs) {
-    GtkWidget *inner = NULL;
-    GtkWidget *page = hs_wrap_page("Power & Battery", "Performance profiles & screen timeout", &inner);
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(root), 18);
 
-    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Power Mode"), FALSE, FALSE, 0);
+    GtkWidget *tl = gtk_label_new("Power & Battery");
+    gtk_label_set_xalign(GTK_LABEL(tl), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(tl), "hs-page-title");
+    gtk_box_pack_start(GTK_BOX(root), tl, FALSE, FALSE, 0);
+
+    /* Top: Hikmah Power Mode Cards (NO custom Turn Off Screen After — official XFCE Power Manager below handles it!) */
+    gtk_box_pack_start(GTK_BOX(root), hs_make_group_lbl("Power Mode"), FALSE, FALSE, 0);
     GtkWidget *c1 = hs_make_card();
     GtkWidget *prow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     const char *lbls[3] = { "Power Saving", "Normal", "Power Mode" };
@@ -357,65 +370,27 @@ GtkWidget *hs_build_power_page(HikmahSettings *hs) {
         gtk_box_pack_start(GTK_BOX(prow), b, TRUE, TRUE, 0);
     }
     gtk_box_pack_start(GTK_BOX(c1), prow, FALSE, FALSE, 0);
-    hs_add_card_sep(c1);
+    gtk_box_pack_start(GTK_BOX(root), c1, FALSE, FALSE, 0);
 
-    GtkWidget *trow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_box_pack_start(GTK_BOX(trow), hs_make_row_text("Turn Off Screen After", NULL), TRUE, TRUE, 0);
-    GtkWidget *tc = gtk_combo_box_text_new();
-    const char *tos[5] = { "5 minutes", "10 minutes", "15 minutes", "30 minutes", "Never" };
-    for (int i = 0; i < 5; i++) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(tc), tos[i]);
-    gtk_combo_box_set_active(GTK_COMBO_BOX(tc), 1);
-    g_signal_connect(tc, "changed", G_CALLBACK(on_dpms_changed), hs);
-    gtk_box_pack_end(GTK_BOX(trow), tc, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(c1), trow, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
-
-    if (hs->has_battery) {
+    /* Bottom: Official XFCE4 Power Manager Embedded Directly Inside Right Pane! */
+    if (hs->pwr_xfce_idx >= 0) {
+        gtk_box_pack_start(GTK_BOX(root), hs_make_group_lbl("System Power Management (Official XFCE)"), FALSE, FALSE, 0);
+        hs->pwr_xfce_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_box_pack_start(GTK_BOX(root), hs->pwr_xfce_wrap, TRUE, TRUE, 0);
+    } else if (hs->has_battery) {
         char cap[64] = "", st[64] = "";
         hs_run_capture("cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n1", cap, sizeof(cap));
         hs_run_capture("cat /sys/class/power_supply/BAT*/status 2>/dev/null | head -n1", st, sizeof(st));
-        gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Battery Status"), FALSE, FALSE, 0);
         GtkWidget *c2 = hs_make_card();
         char btxt[128];
         snprintf(btxt, sizeof(btxt), "Current Charge: %s%% (%s)", cap[0] ? cap : "100", st[0] ? st : "Ready");
         gtk_box_pack_start(GTK_BOX(c2), hs_make_row_text("Laptop Battery", btxt), FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(inner), c2, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(root), c2, FALSE, FALSE, 0);
     }
-    return page;
+    return root;
 }
 
-/* ==================== 6. ACCESSIBILITY ==================== */
-static gboolean on_sw_largetext(GtkSwitch *s, gboolean st, gpointer d) {
-    (void)s;
-    HikmahSettings *hs = (HikmahSettings *)d;
-    snprintf(hs->font_name, sizeof(hs->font_name), "%s", st ? "DejaVu Sans 12" : "DejaVu Sans 10");
-    hs_save_and_enforce(hs);
-    return FALSE;
-}
-static gboolean on_sw_largecur(GtkSwitch *s, gboolean st, gpointer d) {
-    (void)s;
-    HikmahSettings *hs = (HikmahSettings *)d;
-    hs->cursor_size = st ? 48 : 24;
-    hs_save_and_enforce(hs);
-    return FALSE;
-}
-
-GtkWidget *hs_build_accessibility_page(HikmahSettings *hs) {
-    GtkWidget *inner = NULL;
-    GtkWidget *page = hs_wrap_page("Accessibility", "Vision, text readability & cursor size", &inner);
-
-    GtkWidget *c1 = hs_make_card();
-    bool is_large_txt = (strstr(hs->font_name, "12") != NULL);
-    gtk_box_pack_start(GTK_BOX(c1), hs_make_switch_row("Large Text", "Increase system interface font size to 12pt", is_large_txt, G_CALLBACK(on_sw_largetext), hs), FALSE, FALSE, 0);
-    hs_add_card_sep(c1);
-    gtk_box_pack_start(GTK_BOX(c1), hs_make_switch_row("Large Mouse Cursor", "Double cursor size (48px) for easy visibility", hs->cursor_size >= 40, G_CALLBACK(on_sw_largecur), hs), FALSE, FALSE, 0);
-    hs_add_card_sep(c1);
-    gtk_box_pack_start(GTK_BOX(c1), hs_make_switch_row("Eye Comfort Filter", "Reduce blue light for comfortable reading", hs->eye_comfort_on, G_CALLBACK(on_sw_eye), hs), FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
-    return page;
-}
-
-/* ==================== 7. ACCOUNTS & PRIVACY ==================== */
+/* ==================== 5. ACCOUNTS & PRIVACY ==================== */
 static void on_acct_passwd(GtkWidget *b, gpointer d) {
     (void)b; (void)d;
     hs_spawn_bg("x-terminal-emulator -e sh -c 'passwd; echo; read -p \"Press Enter...\" _'");
@@ -450,6 +425,12 @@ GtkWidget *hs_build_accounts_page(HikmahSettings *hs) {
     g_signal_connect(b2, "clicked", G_CALLBACK(on_acct_adduser), hs);
     gtk_box_pack_start(GTK_BOX(brow), b1, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(brow), b2, FALSE, FALSE, 0);
+    if (access("/usr/bin/users-admin", X_OK) == 0) {
+        GtkWidget *b3 = gtk_button_new_with_label("System Users Tool");
+        gtk_style_context_add_class(gtk_widget_get_style_context(b3), "hs-btn");
+        g_signal_connect_swapped(b3, "clicked", G_CALLBACK(hs_spawn_bg), "/usr/bin/users-admin");
+        gtk_box_pack_end(GTK_BOX(brow), b3, FALSE, FALSE, 0);
+    }
     gtk_box_pack_start(GTK_BOX(c1), brow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
 
@@ -478,7 +459,7 @@ GtkWidget *hs_build_accounts_page(HikmahSettings *hs) {
     return page;
 }
 
-/* ==================== 8. TIME & LANGUAGE ==================== */
+/* ==================== 6. TIME & LANGUAGE ==================== */
 static gboolean tick_time_cb(gpointer data) {
     HikmahSettings *hs = (HikmahSettings *)data;
     if (!hs->time_live_lbl) return G_SOURCE_CONTINUE;
@@ -530,6 +511,14 @@ GtkWidget *hs_build_time_page(HikmahSettings *hs) {
     gtk_box_pack_end(GTK_BOX(tzr), ab, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(tzr), hs->tz_combo, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(c1), tzr, FALSE, FALSE, 0);
+
+    if (access("/usr/bin/time-admin", X_OK) == 0) {
+        hs_add_card_sep(c1);
+        GtkWidget *tbtn = gtk_button_new_with_label("Open System Date & Time Manager");
+        gtk_style_context_add_class(gtk_widget_get_style_context(tbtn), "hs-btn");
+        g_signal_connect_swapped(tbtn, "clicked", G_CALLBACK(hs_spawn_bg), "/usr/bin/time-admin");
+        gtk_box_pack_start(GTK_BOX(c1), tbtn, FALSE, FALSE, 0);
+    }
     gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
 
     tick_time_cb(hs);
@@ -537,7 +526,7 @@ GtkWidget *hs_build_time_page(HikmahSettings *hs) {
     return page;
 }
 
-/* ==================== 9. UPDATES & BACKUP ==================== */
+/* ==================== 7. UPDATES & BACKUP ==================== */
 static void on_check_updates(GtkWidget *b, gpointer d) {
     (void)b;
     HikmahSettings *hs = (HikmahSettings *)d;
@@ -558,10 +547,10 @@ static void on_restart_shell(GtkWidget *b, gpointer d) {
 
 GtkWidget *hs_build_updates_page(HikmahSettings *hs) {
     GtkWidget *inner = NULL;
-    GtkWidget *page = hs_wrap_page("Updates & Recovery", "System Updates, Settings Backup & Shell Recovery", &inner);
+    GtkWidget *page = hs_wrap_page("Updates & Backup", "System Updates, Settings Backup & Shell Recovery", &inner);
 
     GtkWidget *c1 = hs_make_card();
-    hs->upd_status_lbl = gtk_label_new("System is up to date (Hikmah Shell 2.8)");
+    hs->upd_status_lbl = gtk_label_new("System is up to date (Hikmah Shell 2.8.2)");
     gtk_label_set_xalign(GTK_LABEL(hs->upd_status_lbl), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(hs->upd_status_lbl), "hs-row-title");
     gtk_box_pack_start(GTK_BOX(c1), hs->upd_status_lbl, FALSE, FALSE, 0);
@@ -586,9 +575,8 @@ GtkWidget *hs_build_updates_page(HikmahSettings *hs) {
     return page;
 }
 
-/* ==================== 10. ABOUT (ANDROID-STYLE DEVICE & STORAGE SPECS) ==================== */
+/* ==================== 8. ABOUT DEVICE (OUR NATIVE ANDROID-STYLE SPECS) ==================== */
 static void on_copy_specs(GtkWidget *b, gpointer d) {
-    (void)b;
     const char *specs = (const char *)g_object_get_data(G_OBJECT(b), "specs-txt");
     HikmahSettings *hs = (HikmahSettings *)d;
     if (specs) {
@@ -624,7 +612,6 @@ GtkWidget *hs_build_about_page(HikmahSettings *hs) {
     hs_run_capture("awk -F: '/model name/{gsub(/^ +/,\"\",$2); print $2; exit}' /proc/cpuinfo", cpu, sizeof(cpu));
     hs_run_capture("free -h | awk '/Mem:/{print $2}'", ram, sizeof(ram));
 
-    /* Storage bar */
     struct statvfs sv;
     double used_frac = 0.0;
     char disk_str[96] = "Unknown";
@@ -646,7 +633,7 @@ GtkWidget *hs_build_about_page(HikmahSettings *hs) {
             g_object_unref(pb);
         }
     }
-    gtk_box_pack_start(GTK_BOX(top), hs_make_row_text(hs->os_pretty[0] ? hs->os_pretty : "Hikmah OS 2.0 (Zahida)", "Hikmah Shell 2.8 • Clean X11 Desktop"), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(top), hs_make_row_text(hs->os_pretty[0] ? hs->os_pretty : "Hikmah OS 2.0 (Zahida)", "Hikmah Shell 2.8.2 • Clean X11 Desktop"), TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(c_hdr), top, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c_hdr, FALSE, FALSE, 0);
 

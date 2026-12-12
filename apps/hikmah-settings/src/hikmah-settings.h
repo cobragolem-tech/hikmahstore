@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -25,9 +26,11 @@
 #define DEFAULT_ICON_THEME   "Tango"
 #define DEFAULT_CURSOR_THEME "Adwaita"
 #define DEFAULT_WALLPAPER    "/usr/share/hikmah/wallpapers/hikmah-dark.png"
+#define DEFAULT_ACCENT       "#3b82f6"
 #define MAX_XFCE_MODS        32
 #define MAX_NAV_ITEMS        64
 #define MAX_PACKS            96
+#define MAX_GUI_APPS         180
 
 typedef struct {
     char id[128];
@@ -36,10 +39,12 @@ typedef struct {
     char exec[256];
     char icon[128];
     bool pluggable;
+    bool requires_pass; /* True for Window Manager & Window Manager Tweaks */
+    bool claimed;       /* True if already promoted into primary nav slots (Display/Power/Access) */
 } XfceModule;
 
 typedef struct {
-    char key[128];      /* "appearance", "taskbar", ..., or "xfce:<id>" */
+    char key[128];      /* "network", "appearance", ..., or "xfce:<id>" */
     char title[128];
     char subtitle[192];
     char keywords[256];
@@ -49,11 +54,24 @@ typedef struct {
 } NavEntry;
 
 typedef struct {
-    char name[128];     /* Directory name under /usr/share/icons or ~/.local/share/icons */
+    char name[128];
     char path[512];
-    bool is_default;    /* Tango (icons) or Adwaita (cursors) — cannot be deleted */
-    bool is_custom;     /* Installed in ~/.local/share/icons or marked custom */
+    bool is_default;
+    bool is_custom;
 } PackEntry;
+
+typedef struct {
+    char id[128];
+    char name[128];
+    char comment[256];
+    char exec[512];
+    char icon[128];
+    char categories[160];
+    char desktop_path[512];
+    char pkg_name[128];
+    char pkg_ver[64];
+    bool is_core_protected;
+} GuiAppInfo;
 
 typedef struct {
     /* User & OS Info */
@@ -61,8 +79,9 @@ typedef struct {
     char home_dir[512];
     char os_pretty[96];
 
-    /* Persistent Settings (~/.config/hikmah/taskbar.conf + gtk-3.0 + xfconf) */
+    /* Persistent Settings (~/.config/hikmah/taskbar.conf + GTK + XFCE + XFWM4) */
     bool dark_theme;            /* Strictly Adwaita (false) or Adwaita-dark (true) */
+    char accent_color[16];      /* Global System Accent Color (default #3b82f6) */
     bool use_custom_color;
     char custom_color[16];
     bool locked;
@@ -76,13 +95,13 @@ typedef struct {
     char hotspot_pass[64];
     char hotspot_sec[32];
 
-    char icon_theme_pref[128];  /* User's preferred icon pack base name (default: Tango) */
-    char icon_theme_active[128];/* Resolved active pack (after auto Light/Dark pairing) */
-    char cursor_theme[128];     /* Default: Adwaita */
-    int cursor_size;            /* 24, 32, or 48 */
-    char font_name[128];        /* e.g., "DejaVu Sans 10" */
+    char icon_theme_pref[128];
+    char icon_theme_active[128];
+    char cursor_theme[128];
+    int cursor_size;
+    char font_name[128];
     char wallpaper[512];
-    int wallpaper_style;        /* 5=Zoom, 4=Scaled, 3=Stretched, 1=Centered, 2=Tiled */
+    int wallpaper_style;
 
     /* Hardware presence */
     bool has_wifi;
@@ -105,8 +124,8 @@ typedef struct {
     GtkWidget *right_wrap;
     GtkWidget *page_stack;
 
-    bool narrow_mode;           /* TRUE when width < 720px (Android vertical single-pane) */
-    bool mobile_in_detail;      /* TRUE when narrow_mode is showing right pane with Back bar */
+    bool narrow_mode;
+    bool mobile_in_detail;
     char active_key[128];
     char active_title[128];
 
@@ -116,12 +135,24 @@ typedef struct {
     XfceModule xfce_mods[MAX_XFCE_MODS];
     int xfce_count;
 
-    /* Embedded XFCE GtkSocket host */
+    /* Embedded XFCE GtkSocket host + Password Lock Gate */
     GtkWidget *xfce_page_box;
     GtkWidget *xfce_hdr_lbl;
+    GtkWidget *xfce_sub_bar;      /* Optional quick controls (e.g. Brightness/Eye Comfort on Display) */
+    GtkWidget *xfce_lock_box;     /* Password gate for Window Manager settings */
+    GtkWidget *xfce_pass_entry;
+    GtkWidget *xfce_pass_err_lbl;
     GtkWidget *xfce_socket_wrap;
     GtkWidget *xfce_cur_socket;
     GPid xfce_child_pid;
+    int pending_locked_mod;
+    bool wm_unlocked;
+
+    /* Power page embedded XFCE power-manager socket */
+    GtkWidget *pwr_xfce_wrap;
+    GtkWidget *pwr_cur_socket;
+    GPid pwr_child_pid;
+    int pwr_xfce_idx;
 
     /* Appearance page widgets */
     GtkWidget *dark_card_btn;
@@ -143,16 +174,29 @@ typedef struct {
     int cursor_pack_count;
     char sel_cursor_pack[128];
 
-    /* System & Network live labels/controls */
-    GtkWidget *res_combo;
+    /* Applications Manager page widgets */
+    GuiAppInfo gui_apps[MAX_GUI_APPS];
+    int gui_app_count;
+    int sel_gui_app;
+    GtkWidget *apps_search_entry;
+    GtkWidget *apps_list_box;
+    GtkWidget *app_det_box;
+    GtkWidget *app_det_icon;
+    GtkWidget *app_det_name;
+    GtkWidget *app_det_desc;
+    GtkWidget *app_det_meta;
+    GtkWidget *app_btn_open;
+    GtkWidget *app_btn_update;
+    GtkWidget *app_btn_remove;
+
+    /* System, Sound & Network live widgets */
     GtkWidget *vol_scale;
     GtkWidget *vol_pct_lbl;
-    GtkWidget *bright_scale;
-    GtkWidget *bright_pct_lbl;
+    GtkWidget *mic_scale;
+    GtkWidget *mic_pct_lbl;
     GtkWidget *net_status_lbl;
     GtkWidget *net_ip_lbl;
-    GtkWidget *wifi_list_box;
-    GtkWidget *bt_list_box;
+    GtkWidget *bt_status_lbl;
     GtkWidget *time_live_lbl;
     GtkWidget *tz_combo;
     GtkWidget *upd_status_lbl;
@@ -160,7 +204,7 @@ typedef struct {
     bool updating_ui;
 } HikmahSettings;
 
-/* Core utility & theme enforcement API (hikmah-settings.c) */
+/* Core utility & whole-system theme enforcement API (hikmah-settings.c) */
 void hs_spawn_bg(const char *cmd);
 void hs_run_capture(const char *cmd, char *out, size_t out_sz);
 void hs_ensure_dirs(HikmahSettings *hs);
@@ -169,6 +213,8 @@ void hs_save_and_enforce(HikmahSettings *hs);
 void hs_apply_app_css(HikmahSettings *hs);
 void hs_resolve_smart_icon_theme(HikmahSettings *hs);
 void hs_show_alert(HikmahSettings *hs, GtkMessageType type, const char *title, const char *msg);
+void hs_spawn_xfce_into_box(HikmahSettings *hs, int mod_idx, GtkWidget *wrap, GtkWidget **out_sock, GPid *out_pid);
+void hs_stop_child_in_box(GtkWidget *wrap, GtkWidget **sock_ptr, GPid *pid_ptr);
 
 /* Shared UI Builders (hikmah-settings.c) */
 GtkWidget *hs_wrap_page(const char *title, const char *subtitle, GtkWidget **out_inner);
@@ -179,16 +225,18 @@ GtkWidget *hs_make_row_text(const char *title, const char *sub);
 GtkWidget *hs_make_switch_row(const char *title, const char *sub, bool active, GCallback cb, gpointer data);
 GtkWidget *hs_make_icon(const char *name, int px);
 
-/* Page Builders (page_appearance.c & page_system.c) */
+/* Page Builders */
 GtkWidget *hs_build_appearance_page(HikmahSettings *hs);
 void hs_refresh_icon_and_cursor_lists(HikmahSettings *hs);
 
-GtkWidget *hs_build_taskbar_page(HikmahSettings *hs);
+GtkWidget *hs_build_apps_page(HikmahSettings *hs);
+void hs_refresh_apps_list(HikmahSettings *hs);
+
 GtkWidget *hs_build_network_page(HikmahSettings *hs);
-GtkWidget *hs_build_bluetooth_page(HikmahSettings *hs);
-GtkWidget *hs_build_display_sound_page(HikmahSettings *hs);
+GtkWidget *hs_build_taskbar_page(HikmahSettings *hs);
+GtkWidget *hs_build_sound_page(HikmahSettings *hs);
 GtkWidget *hs_build_power_page(HikmahSettings *hs);
-GtkWidget *hs_build_accessibility_page(HikmahSettings *hs);
+void hs_activate_power_embed(HikmahSettings *hs);
 GtkWidget *hs_build_accounts_page(HikmahSettings *hs);
 GtkWidget *hs_build_time_page(HikmahSettings *hs);
 GtkWidget *hs_build_updates_page(HikmahSettings *hs);

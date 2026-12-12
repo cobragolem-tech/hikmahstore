@@ -1,6 +1,10 @@
 /*
- * Hikmah Settings — Appearance Page (Strict Adwaita Light/Dark Lock +
- * Wallpaper + Font + Smart Icon & Cursor ZIP Manager with Strict Validation)
+ * Hikmah Settings — Appearance Page (v1.1.0):
+ *   - Locked Adwaita / Adwaita-dark Whole-System Theme (updates XFWM4, Thunar, GTK3/4, Shell!)
+ *   - Global System Accent Color (presets + custom color picker, syncs across OS & GTK3!)
+ *   - Wallpaper + Fit Style
+ *   - Icons & Cursors ZIP Manager (Tango default, strict validation, Auto Light/Dark pairing)
+ *   - System Font
  */
 
 #include "hikmah-settings.h"
@@ -15,7 +19,7 @@ static bool dir_has_cursor_files(const char *theme_dir) {
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
         count++;
-        if (count >= 2) break;
+        if (count >= 1) break;
     }
     closedir(d);
     return count >= 1;
@@ -50,7 +54,8 @@ static void scan_packs_in_dir(HikmahSettings *hs, const char *base_dir, bool is_
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
-        if (strcasecmp(de->d_name, "hicolor") == 0 || strcasecmp(de->d_name, "locolor") == 0) continue;
+        if (strcasecmp(de->d_name, "hicolor") == 0 || strcasecmp(de->d_name, "locolor") == 0 ||
+            strcasecmp(de->d_name, "default") == 0) continue;
 
         char full[512];
         snprintf(full, sizeof(full), "%.360s/%.127s", base_dir, de->d_name);
@@ -60,7 +65,6 @@ static void scan_packs_in_dir(HikmahSettings *hs, const char *base_dir, bool is_
         bool is_cur = dir_has_cursor_files(full);
         bool is_ico = dir_has_icon_index(full);
 
-        /* Custom marker file placed by hikmah-theme-helper allows safe removal even from /usr/share/icons */
         char mark[640];
         snprintf(mark, sizeof(mark), "%s/.hikmah-custom", full);
         bool custom_flag = is_custom_dir || (access(mark, F_OK) == 0);
@@ -108,7 +112,7 @@ static void scan_all_icon_cursor_packs(HikmahSettings *hs) {
     qsort(hs->cursor_packs, (size_t)hs->cursor_pack_count, sizeof(PackEntry), cmp_packs);
 }
 
-/* ==================== THEME (STRICT ADWAITA LIGHT / DARK ONLY) ==================== */
+/* ==================== THEME & GLOBAL SYSTEM ACCENT COLOR ==================== */
 static void on_app_dark_clicked(GtkWidget *b, gpointer data) {
     (void)b;
     HikmahSettings *hs = (HikmahSettings *)data;
@@ -127,6 +131,25 @@ static void on_app_light_clicked(GtkWidget *b, gpointer data) {
     hs_save_and_enforce(hs);
     hs_apply_app_css(hs);
     hs_refresh_icon_and_cursor_lists(hs);
+}
+
+static void on_accent_swatch(GtkWidget *b, gpointer data) {
+    HikmahSettings *hs = (HikmahSettings *)data;
+    const char *hex = (const char *)g_object_get_data(G_OBJECT(b), "accent-hex");
+    if (!hex || hex[0] != '#') return;
+    snprintf(hs->accent_color, sizeof(hs->accent_color), "%.15s", hex);
+    hs_save_and_enforce(hs);
+    hs_apply_app_css(hs);
+}
+
+static void on_accent_custom_set(GtkColorChooser *cc, gpointer data) {
+    HikmahSettings *hs = (HikmahSettings *)data;
+    GdkRGBA c;
+    gtk_color_chooser_get_rgba(cc, &c);
+    snprintf(hs->accent_color, sizeof(hs->accent_color), "#%02x%02x%02x",
+             (int)(c.red * 255.0 + 0.5), (int)(c.green * 255.0 + 0.5), (int)(c.blue * 255.0 + 0.5));
+    hs_save_and_enforce(hs);
+    hs_apply_app_css(hs);
 }
 
 /* ==================== WALLPAPER & FONT ==================== */
@@ -185,11 +208,11 @@ static void on_wall_style_changed(GtkComboBox *cb, gpointer data) {
     if (hs->updating_ui) return;
     gchar *txt = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(cb));
     if (!txt) return;
-    if (strstr(txt, "Zoom"))        hs->wallpaper_style = 5;
-    else if (strstr(txt, "Scaled")) hs->wallpaper_style = 4;
-    else if (strstr(txt, "Stretch"))hs->wallpaper_style = 3;
-    else if (strstr(txt, "Center")) hs->wallpaper_style = 1;
-    else if (strstr(txt, "Tile"))   hs->wallpaper_style = 2;
+    if (strstr(txt, "Zoom"))         hs->wallpaper_style = 5;
+    else if (strstr(txt, "Scaled"))  hs->wallpaper_style = 4;
+    else if (strstr(txt, "Stretch")) hs->wallpaper_style = 3;
+    else if (strstr(txt, "Center"))  hs->wallpaper_style = 1;
+    else if (strstr(txt, "Tile"))    hs->wallpaper_style = 2;
     g_free(txt);
     apply_wallpaper_live(hs);
 }
@@ -322,8 +345,8 @@ static void upload_zip_pack(HikmahSettings *hs, const char *kind) {
                 hs_refresh_icon_and_cursor_lists(hs);
                 hs_show_alert(hs, GTK_MESSAGE_INFO, "Pack Installed",
                     strcmp(kind, "icon") == 0
-                        ? "Icon pack validated, installed, and applied!"
-                        : "Cursor pack validated, installed, and applied!");
+                        ? "Icon pack validated, installed, and applied across the system!"
+                        : "Cursor pack validated, installed, and applied across the system!");
             } else {
                 const char *err = out[0] ? out : "Not Supported: Invalid ZIP structure.";
                 hs_show_alert(hs, GTK_MESSAGE_ERROR, "Not Supported", err);
@@ -499,10 +522,10 @@ void hs_refresh_icon_and_cursor_lists(HikmahSettings *hs) {
 
 GtkWidget *hs_build_appearance_page(HikmahSettings *hs) {
     GtkWidget *inner = NULL;
-    GtkWidget *page = hs_wrap_page("Appearance", "Locked Adwaita Light & Dark Theme, Wallpaper, Fonts, Icons & Cursors", &inner);
+    GtkWidget *page = hs_wrap_page("Appearance", "Whole-System Light/Dark Mode, Accent Color, Wallpaper, Icons & Cursors", &inner);
 
-    /* 1. Strict Light / Dark Theme (Adwaita & Adwaita-dark ONLY) */
-    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("System Theme (Locked to Adwaita)"), FALSE, FALSE, 0);
+    /* 1. Strict Whole-System Light / Dark Theme */
+    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("System Theme (Applies to Apps, Thunar & Window Borders)"), FALSE, FALSE, 0);
     GtkWidget *c1 = hs_make_card();
     GtkWidget *trow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     hs->light_card_btn = gtk_button_new_with_label("Light  (Adwaita)");
@@ -514,15 +537,41 @@ GtkWidget *hs_build_appearance_page(HikmahSettings *hs) {
     gtk_box_pack_start(GTK_BOX(trow), hs->light_card_btn, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(trow), hs->dark_card_btn,  TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(c1), trow, FALSE, FALSE, 0);
-
-    GtkWidget *tinfo = gtk_label_new("Third-party GTK themes are locked off for consistent UI clarity. Icons & Cursors are customizable below.");
-    gtk_label_set_xalign(GTK_LABEL(tinfo), 0.0f);
-    gtk_label_set_line_wrap(GTK_LABEL(tinfo), TRUE);
-    gtk_style_context_add_class(gtk_widget_get_style_context(tinfo), "hs-row-sub");
-    gtk_box_pack_start(GTK_BOX(c1), tinfo, FALSE, FALSE, 2);
     gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
 
-    /* 2. Wallpaper */
+    /* 2. Global System Accent Color */
+    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("System Accent Color"), FALSE, FALSE, 0);
+    GtkWidget *c_acc = hs_make_card();
+    GtkWidget *arow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    const char *acc_presets[6][2] = {
+        { "Blue",    "#3b82f6" },
+        { "Emerald", "#10b981" },
+        { "Purple",  "#8b5cf6" },
+        { "Rose",    "#f43f5e" },
+        { "Amber",   "#f59e0b" },
+        { "Teal",    "#14b8a6" }
+    };
+    for (int i = 0; i < 6; i++) {
+        GtkWidget *ab = gtk_button_new_with_label(acc_presets[i][0]);
+        gtk_style_context_add_class(gtk_widget_get_style_context(ab), "hs-btn");
+        g_object_set_data(G_OBJECT(ab), "accent-hex", (gpointer)acc_presets[i][1]);
+        g_signal_connect(ab, "clicked", G_CALLBACK(on_accent_swatch), hs);
+        gtk_box_pack_start(GTK_BOX(arow), ab, TRUE, TRUE, 0);
+    }
+    gtk_box_pack_start(GTK_BOX(c_acc), arow, FALSE, FALSE, 0);
+    hs_add_card_sep(c_acc);
+
+    GtkWidget *acrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_box_pack_start(GTK_BOX(acrow), hs_make_row_text("Pick Custom Accent Color", "Changes highlights, active toggles, selections & badges system-wide"), TRUE, TRUE, 0);
+    GdkRGBA init_acc = { 0.23, 0.51, 0.96, 1.0 };
+    gdk_rgba_parse(&init_acc, hs->accent_color[0] ? hs->accent_color : DEFAULT_ACCENT);
+    GtkWidget *acbtn = gtk_color_button_new_with_rgba(&init_acc);
+    g_signal_connect(acbtn, "color-set", G_CALLBACK(on_accent_custom_set), hs);
+    gtk_box_pack_end(GTK_BOX(acrow), acbtn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(c_acc), acrow, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(inner), c_acc, FALSE, FALSE, 0);
+
+    /* 3. Wallpaper */
     gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Wallpaper"), FALSE, FALSE, 0);
     GtkWidget *c2 = hs_make_card();
     GtkWidget *wrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -553,7 +602,7 @@ GtkWidget *hs_build_appearance_page(HikmahSettings *hs) {
     gtk_box_pack_start(GTK_BOX(c2), wsrow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c2, FALSE, FALSE, 0);
 
-    /* 3. Icons & Cursors Manager (Two Separate Tabs inside Appearance!) */
+    /* 4. Icons & Cursors Manager */
     gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Icons & Cursors (Upload .zip Packs)"), FALSE, FALSE, 0);
     GtkWidget *nb = gtk_notebook_new();
 
@@ -586,19 +635,12 @@ GtkWidget *hs_build_appearance_page(HikmahSettings *hs) {
 
     GtkWidget *isc = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(isc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_widget_set_size_request(isc, -1, 150);
+    gtk_widget_set_size_request(isc, -1, 140);
     hs->icon_list_box = gtk_list_box_new();
     gtk_style_context_add_class(gtk_widget_get_style_context(hs->icon_list_box), "hs-pack-list");
     g_signal_connect(hs->icon_list_box, "row-selected", G_CALLBACK(on_icon_row_selected), hs);
     gtk_container_add(GTK_CONTAINER(isc), hs->icon_list_box);
     gtk_box_pack_start(GTK_BOX(ico_pg), isc, TRUE, TRUE, 0);
-
-    GtkWidget *i_hint = gtk_label_new("Auto Dark/Light Pairing: If both Light and Dark variants of a pack exist, switching system theme automatically switches to the matching icon variant.");
-    gtk_label_set_xalign(GTK_LABEL(i_hint), 0.0f);
-    gtk_label_set_line_wrap(GTK_LABEL(i_hint), TRUE);
-    gtk_style_context_add_class(gtk_widget_get_style_context(i_hint), "hs-row-sub");
-    gtk_box_pack_start(GTK_BOX(ico_pg), i_hint, FALSE, FALSE, 0);
-
     gtk_notebook_append_page(GTK_NOTEBOOK(nb), ico_pg, gtk_label_new("Icons"));
 
     /* --- Tab B: Cursors --- */
@@ -640,17 +682,16 @@ GtkWidget *hs_build_appearance_page(HikmahSettings *hs) {
 
     GtkWidget *csc = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(csc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_widget_set_size_request(csc, -1, 150);
+    gtk_widget_set_size_request(csc, -1, 140);
     hs->cursor_list_box = gtk_list_box_new();
     gtk_style_context_add_class(gtk_widget_get_style_context(hs->cursor_list_box), "hs-pack-list");
     g_signal_connect(hs->cursor_list_box, "row-selected", G_CALLBACK(on_cursor_row_selected), hs);
     gtk_container_add(GTK_CONTAINER(csc), hs->cursor_list_box);
     gtk_box_pack_start(GTK_BOX(cur_pg), csc, TRUE, TRUE, 0);
-
     gtk_notebook_append_page(GTK_NOTEBOOK(nb), cur_pg, gtk_label_new("Cursors"));
     gtk_box_pack_start(GTK_BOX(inner), nb, FALSE, FALSE, 0);
 
-    /* 4. System Font */
+    /* 5. System Font */
     gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("System Font"), FALSE, FALSE, 0);
     GtkWidget *c4 = hs_make_card();
     GtkWidget *frow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
