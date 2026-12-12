@@ -2,31 +2,19 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-12T07:51:28Z",
+  "updated_utc": "2026-12-12T09:16:38Z",
   "apps": [
-    {
-      "id": "hikmah-control",
-      "name": "Hikmah Control Center",
-      "version": "2.0.0",
-      "category": "System",
-      "arch": "amd64",
-      "description": "GNOME Adwaita-styled native Settings & Control Center for Hikmah OS 2.0",
-      "package": "pool/hikmah-control_2.0.0_amd64.hik",
-      "icon": "",
-      "size_bytes": 14004,
-      "sha256": "147ca8598a889c0765f8a886fa69782fa1b7af469335d3dfc5618a1feb02a3fa"
-    },
     {
       "id": "hikmah-taskbar",
       "name": "Hikmah Taskbar",
-      "version": "2.5.0",
+      "version": "2.6.0",
       "category": "System",
       "arch": "amd64",
-      "description": "Docklike Taskbar with GNOME Adwaita Notification Center and Responsive 1x1-to-5x5 Status Tray",
-      "package": "pool/hikmah-taskbar_2.5.0_amd64.hik",
+      "description": "Windows 10 Metro Classic Taskbar, Start Menu, Control Center Pill & Background Status Tray",
+      "package": "pool/hikmah-taskbar_2.6.0_amd64.hik",
       "icon": "apps/hikmah-taskbar/icon.png",
-      "size_bytes": 46924,
-      "sha256": "e83fa83744234bf0bd58dd1ce4a64133e75c1ac7da4f672cb342543fadbea897"
+      "size_bytes": 62176,
+      "sha256": "3ff1a5dc488d3784f811f4051969c1c4ef353f8926b6fc8118d54938e721d5c2"
     },
     {
       "id": "markaz",

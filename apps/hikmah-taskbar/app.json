@@ -1,12 +1,12 @@
 {
   "id": "hikmah-taskbar",
   "name": "Hikmah Taskbar",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "category": "System",
   "arch": "amd64",
-  "description": "Docklike Taskbar with GNOME Adwaita Notification Center and Responsive 1x1-to-5x5 Status Tray",
-  "package": "pool/hikmah-taskbar_2.5.0_amd64.hik",
+  "description": "Windows 10 Metro Classic Taskbar, Start Menu, Control Center Pill & Background Status Tray",
+  "package": "pool/hikmah-taskbar_2.6.0_amd64.hik",
   "icon": "apps/hikmah-taskbar/icon.png",
-  "size_bytes": 46924,
-  "sha256": "e83fa83744234bf0bd58dd1ce4a64133e75c1ac7da4f672cb342543fadbea897"
+  "size_bytes": 62176,
+  "sha256": "3ff1a5dc488d3784f811f4051969c1c4ef353f8926b6fc8118d54938e721d5c2"
 }

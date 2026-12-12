@@ -100,11 +100,6 @@ typedef struct {
     bool locked;
     bool enable_hover_peek;
     bool dnd_enabled;
-    bool tray_show_net;
-    bool tray_show_vol;
-    bool tray_show_pwr;
-    bool tray_show_settings;
-    bool tray_show_markaz;
 
     /* Dynamic CSS provider */
     GtkCssProvider *css_provider;
@@ -155,23 +150,96 @@ typedef struct {
     GtkWidget *pending_hover_btn;
     int prev_x, prev_y, prev_w, prev_h;
 
-    /* Calendar + Notification Center flyout (GNOME Adwaita Popover) */
-    GtkWidget *cal_win;
-    GtkWidget *cal_weekday_lbl;
-    GtkWidget *cal_big_time;
-    GtkWidget *cal_big_date;
-    GtkWidget *notif_list_box;
-    GtkWidget *dnd_switch;
-    gint64 last_cal_close_us;
-    gint64 cal_opened_us;
-    guint cal_focus_hide_timer;
-    int cal_last_placed_w, cal_last_placed_h;
+    /* Persistent Control Center prefs */
+    int power_mode;         /* 0=Power Saving, 1=Normal, 2=Performance */
+    bool eye_comfort_on;
+    bool airplane_on;
+    bool location_on;
+    char hotspot_ssid[64];
+    char hotspot_pass[64];
+    char hotspot_sec[32];
 
-    /* Hidden Status Tray (< Arrow) -> Responsive 1x1..5x5 GNOME Popup Box */
+    /* Live Hardware Presence & Telemetry (probed by hikmah-controlcenter.c) */
+    bool has_wifi;
+    bool has_bt;
+    bool has_battery;
+    bool has_brightness;
+    bool has_location;
+    bool wifi_on;
+    bool wifi_connected;
+    char wifi_ssid[128];
+    int wifi_signal;
+    bool eth_connected;
+    char eth_ifname[64];
+    char eth_ip[64];
+    bool bt_on;
+    bool bt_connected;
+    char bt_dev_name[128];
+    bool hotspot_on;
+    int volume_pct;
+    bool volume_muted;
+    bool has_alsa;
+    int brightness_pct;
+    char backlight_dir[256];
+    int bat_pct;
+    bool bat_charging;
+    char bat_time_str[64];
+
+    /* Taskbar Control Center Pill (Right side, left of Clock) */
+    GtkWidget *cc_pill_ev;
+    GtkWidget *cc_pill_bt_ev;
+    GtkWidget *cc_pill_bt_img;
+    GtkWidget *cc_pill_eth_ev;
+    GtkWidget *cc_pill_eth_img;
+    GtkWidget *cc_pill_wifi_ev;
+    GtkWidget *cc_pill_wifi_img;
+    GtkWidget *cc_pill_air_ev;
+    GtkWidget *cc_pill_air_img;
+    GtkWidget *cc_pill_vol_ev;
+    GtkWidget *cc_pill_vol_img;
+    GtkWidget *cc_pill_bat_ev;
+    GtkWidget *cc_pill_bat_img;
+    GtkWidget *cc_pill_bat_lbl;
+
+    /* Control Center Popup Window (Windows 10 Metro Classic) */
+    GtkWidget *cc_win;
+    GtkWidget *cc_stack;
+    GtkWidget *cc_tiles_grid;
+    GtkWidget *cc_bright_row;
+    GtkWidget *cc_bright_scale;
+    GtkWidget *cc_bright_pct_lbl;
+    GtkWidget *cc_vol_icon_btn;
+    GtkWidget *cc_vol_img;
+    GtkWidget *cc_vol_scale;
+    GtkWidget *cc_vol_pct_lbl;
+    GtkWidget *cc_foot_bat_box;
+    GtkWidget *cc_foot_bat_img;
+    GtkWidget *cc_foot_bat_lbl;
+    GtkWidget *cc_foot_pwr_btn;
+    GtkWidget *cc_wifi_list;
+    GtkWidget *cc_wifi_sw;
+    GtkWidget *cc_wifi_status_lbl;
+    GtkWidget *cc_bt_list;
+    GtkWidget *cc_bt_sw;
+    GtkWidget *cc_bt_status_lbl;
+    GtkWidget *cc_hs_sw;
+    GtkWidget *cc_hs_ssid_entry;
+    GtkWidget *cc_hs_pass_entry;
+    GtkWidget *cc_hs_sec_combo;
+    GtkWidget *cc_hs_status_lbl;
+    GtkWidget *cc_pwr_cards[3];
+    bool cc_updating_ui;
+    bool cc_ctx_open;
+    guint cc_focus_hide_timer;
+    gint64 cc_opened_us;
+    gint64 last_cc_close_us;
+    int cc_last_w, cc_last_h;
+
+    /* Hidden Status Tray (< Arrow — STRICTLY Background X11 Tray Apps!) */
     GtkWidget *tray_arrow_btn;
     GtkWidget *tray_popup_win;
     GtkWidget *tray_grid;
-    GtkWidget *tray_scroll;
+    GtkWidget *tray_empty_lbl;
     gint64 last_tray_close_us;
     gint64 tray_opened_us;
     guint tray_focus_hide_timer;
@@ -180,6 +248,17 @@ typedef struct {
     int xtray_count;
     Atom atom_tray_sel;
     Atom atom_tray_opcode;
+
+    /* Calendar + Notification Center flyout */
+    gint64 cal_opened_us;
+    GtkWidget *cal_win;
+    GtkWidget *cal_big_time;
+    GtkWidget *cal_big_date;
+    GtkWidget *notif_list_box;
+    GtkWidget *dnd_switch;
+    gint64 last_cal_close_us;
+    guint cal_focus_hide_timer;
+    int cal_last_placed_w, cal_last_placed_h;
     NotifItem notifs[MAX_NOTIFS];
     int notif_count;
     guint32 next_notif_id;
@@ -258,6 +337,17 @@ void hikmah_open_taskbar_settings(HikmahShell *sh);
 void hikmah_open_user_profile(HikmahShell *sh);
 void hikmah_hide_popups_except(HikmahShell *sh, const char *keep);
 void hikmah_schedule_rebuild_dock(HikmahShell *sh);
+
+/* Shared Sync Helpers (hikmah-taskbar.c) */
+void hikmah_sync_dnd_ui(HikmahShell *sh);
+void hikmah_run_cmd_capture(const char *cmd, char *out, size_t out_sz);
+
+/* Control Center module API (hikmah-controlcenter.c) */
+void hikmah_cc_init(HikmahShell *sh);
+GtkWidget *hikmah_cc_build_pill(HikmahShell *sh);
+void hikmah_cc_toggle(HikmahShell *sh);
+void hikmah_cc_hide(HikmahShell *sh);
+void hikmah_cc_refresh_all(HikmahShell *sh);
 
 /* Start Menu module API (hikmah-startmenu.c) */
 void hikmah_startmenu_init(HikmahShell *sh);
