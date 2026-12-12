@@ -29,6 +29,26 @@ static void cc_populate_wifi_list(HikmahShell *sh);
 static void cc_populate_bt_list(HikmahShell *sh);
 static void cc_refresh_power_cards(HikmahShell *sh);
 
+
+/* Force-show a widget that has no_show_all=TRUE (GTK3 show_all skips no_show_all widgets!) */
+static void show_slot_force(GtkWidget *w) {
+    if (!w) return;
+    gtk_widget_set_no_show_all(w, FALSE);
+    gtk_widget_show_all(w);
+    gtk_widget_set_no_show_all(w, TRUE);
+}
+
+/* Guarantee valid symbolic icon name in Debian Bookworm Adwaita icon theme */
+static const char *cc_pick_icon(const char *a, const char *b, const char *c) {
+    GtkIconTheme *th = gtk_icon_theme_get_default();
+    if (th) {
+        if (a && a[0] && gtk_icon_theme_has_icon(th, a)) return a;
+        if (b && b[0] && gtk_icon_theme_has_icon(th, b)) return b;
+        if (c && c[0] && gtk_icon_theme_has_icon(th, c)) return c;
+    }
+    return a ? a : (b ? b : "applications-system-symbolic");
+}
+
 /* ==================== LOW-LEVEL SYSTEM PROBES ==================== */
 static bool read_file_str(const char *path, char *buf, size_t sz) {
     buf[0] = 0;
@@ -129,7 +149,7 @@ static void probe_brightness(HikmahShell *sh) {
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
-        snprintf(sh->backlight_dir, sizeof(sh->backlight_dir), "/sys/class/backlight/%s", de->d_name);
+        snprintf(sh->backlight_dir, sizeof(sh->backlight_dir), "/sys/class/backlight/%.200s", de->d_name);
         break;
     }
     closedir(d);
@@ -366,13 +386,13 @@ GtkWidget *hikmah_cc_build_pill(HikmahShell *sh) {
     gtk_box_pack_start(GTK_BOX(row), sh->cc_pill_bt_ev, FALSE, FALSE, 0);
 
     /* 2A. Airplane Mode (Replaces Eth/Wi-Fi when ON; BT remains independent!) */
-    sh->cc_pill_air_img = gtk_image_new_from_icon_name("airplane-mode-symbolic", GTK_ICON_SIZE_MENU);
+    sh->cc_pill_air_img = gtk_image_new_from_icon_name(cc_pick_icon("airplane-mode-symbolic", "network-offline-symbolic", "action-unavailable-symbolic"), GTK_ICON_SIZE_MENU);
     gtk_image_set_pixel_size(GTK_IMAGE(sh->cc_pill_air_img), 16);
     sh->cc_pill_air_ev = make_pill_slot(sh, sh->cc_pill_air_img);
     gtk_box_pack_start(GTK_BOX(row), sh->cc_pill_air_ev, FALSE, FALSE, 0);
 
     /* 2B. Ethernet (Left of Wi-Fi when both connected; crossed Ethernet when no net!) */
-    sh->cc_pill_eth_img = gtk_image_new_from_icon_name("network-wired-disconnected-symbolic", GTK_ICON_SIZE_MENU);
+    sh->cc_pill_eth_img = gtk_image_new_from_icon_name(cc_pick_icon("network-wired-disconnected-symbolic", "network-wired-offline-symbolic", "network-offline-symbolic"), GTK_ICON_SIZE_MENU);
     gtk_image_set_pixel_size(GTK_IMAGE(sh->cc_pill_eth_img), 16);
     sh->cc_pill_eth_ev = make_pill_slot(sh, sh->cc_pill_eth_img);
     gtk_box_pack_start(GTK_BOX(row), sh->cc_pill_eth_ev, FALSE, FALSE, 0);
@@ -420,7 +440,7 @@ static void cc_update_pill_ui(HikmahShell *sh) {
             gtk_style_context_remove_class(gtk_widget_get_style_context(sh->cc_pill_bt_img), "cc-bt-conn");
         }
         gtk_widget_set_tooltip_text(sh->cc_pill_bt_ev, tip);
-        gtk_widget_show_all(sh->cc_pill_bt_ev);
+        show_slot_force(sh->cc_pill_bt_ev);
     } else {
         gtk_widget_hide(sh->cc_pill_bt_ev);
     }
@@ -428,7 +448,7 @@ static void cc_update_pill_ui(HikmahShell *sh) {
     /* 2. Network: Airplane / Ethernet / Wi-Fi */
     if (sh->airplane_on) {
         gtk_widget_set_tooltip_text(sh->cc_pill_air_ev, "Airplane Mode: On");
-        gtk_widget_show_all(sh->cc_pill_air_ev);
+        show_slot_force(sh->cc_pill_air_ev);
         gtk_widget_hide(sh->cc_pill_eth_ev);
         gtk_widget_hide(sh->cc_pill_wifi_ev);
     } else {
@@ -443,11 +463,11 @@ static void cc_update_pill_ui(HikmahShell *sh) {
                      sh->wifi_ssid[0] ? sh->wifi_ssid : "Connected", sh->wifi_signal);
             gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_eth_img), "network-wired-symbolic", GTK_ICON_SIZE_MENU);
             gtk_widget_set_tooltip_text(sh->cc_pill_eth_ev, etip);
-            gtk_widget_show_all(sh->cc_pill_eth_ev);
+            show_slot_force(sh->cc_pill_eth_ev);
 
             gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_wifi_img), wifi_signal_icon_name(sh->wifi_signal), GTK_ICON_SIZE_MENU);
             gtk_widget_set_tooltip_text(sh->cc_pill_wifi_ev, wtip);
-            gtk_widget_show_all(sh->cc_pill_wifi_ev);
+            show_slot_force(sh->cc_pill_wifi_ev);
         } else if (sh->wifi_connected) {
             /* Only Wi-Fi connected: hide crossed Ethernet, show Wi-Fi signal range! */
             char wtip[192];
@@ -456,7 +476,7 @@ static void cc_update_pill_ui(HikmahShell *sh) {
             gtk_widget_hide(sh->cc_pill_eth_ev);
             gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_wifi_img), wifi_signal_icon_name(sh->wifi_signal), GTK_ICON_SIZE_MENU);
             gtk_widget_set_tooltip_text(sh->cc_pill_wifi_ev, wtip);
-            gtk_widget_show_all(sh->cc_pill_wifi_ev);
+            show_slot_force(sh->cc_pill_wifi_ev);
         } else if (sh->eth_connected) {
             /* Only Ethernet connected */
             char etip[160];
@@ -464,13 +484,13 @@ static void cc_update_pill_ui(HikmahShell *sh) {
                      sh->eth_ifname, sh->eth_ip[0] ? " • " : "", sh->eth_ip);
             gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_eth_img), "network-wired-symbolic", GTK_ICON_SIZE_MENU);
             gtk_widget_set_tooltip_text(sh->cc_pill_eth_ev, etip);
-            gtk_widget_show_all(sh->cc_pill_eth_ev);
+            show_slot_force(sh->cc_pill_eth_ev);
             gtk_widget_hide(sh->cc_pill_wifi_ev);
         } else {
             /* Neither connected: crossed/slashed Ethernet icon */
-            gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_eth_img), "network-wired-disconnected-symbolic", GTK_ICON_SIZE_MENU);
+            gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_pill_eth_img), cc_pick_icon("network-wired-disconnected-symbolic", "network-wired-offline-symbolic", "network-offline-symbolic"), GTK_ICON_SIZE_MENU);
             gtk_widget_set_tooltip_text(sh->cc_pill_eth_ev, "Network: Disconnected (No Internet)");
-            gtk_widget_show_all(sh->cc_pill_eth_ev);
+            show_slot_force(sh->cc_pill_eth_ev);
             gtk_widget_hide(sh->cc_pill_wifi_ev);
         }
     }
@@ -482,7 +502,7 @@ static void cc_update_pill_ui(HikmahShell *sh) {
     if (sh->volume_muted || sh->volume_pct <= 0) snprintf(vtip, sizeof(vtip), "Volume: Muted");
     else snprintf(vtip, sizeof(vtip), "Volume: %d%%", sh->volume_pct);
     gtk_widget_set_tooltip_text(sh->cc_pill_vol_ev, vtip);
-    gtk_widget_show_all(sh->cc_pill_vol_ev);
+    show_slot_force(sh->cc_pill_vol_ev);
 
     /* 4. Battery (Flexible: hidden on Desktop PC) */
     if (sh->has_battery) {
@@ -493,7 +513,7 @@ static void cc_update_pill_ui(HikmahShell *sh) {
             battery_icon_name(sh->bat_pct, sh->bat_charging), GTK_ICON_SIZE_MENU);
         gtk_label_set_text(GTK_LABEL(sh->cc_pill_bat_lbl), bbuf);
         gtk_widget_set_tooltip_text(sh->cc_pill_bat_ev, btip);
-        gtk_widget_show_all(sh->cc_pill_bat_ev);
+        show_slot_force(sh->cc_pill_bat_ev);
     } else {
         gtk_widget_hide(sh->cc_pill_bat_ev);
     }
@@ -750,7 +770,7 @@ static void on_wifi_row_toggle_expand(GtkWidget *btn, gpointer data) {
     GtkWidget *drawer = (GtkWidget *)g_object_get_data(G_OBJECT(btn), "drawer");
     if (!drawer) return;
     if (gtk_widget_get_visible(drawer)) gtk_widget_hide(drawer);
-    else gtk_widget_show_all(drawer);
+    else show_slot_force(drawer);
 }
 
 static void cc_populate_wifi_list(HikmahShell *sh) {
@@ -1243,20 +1263,20 @@ static void cc_rebuild_tiles(HikmahShell *sh) {
     }
 
     /* 3. Airplane Mode (ALWAYS visible — auto-promotes to top-left on PC!) */
-    tiles[cnt++] = make_full_tile(sh, "airplane-mode-symbolic",
+    tiles[cnt++] = make_full_tile(sh, cc_pick_icon("airplane-mode-symbolic", "network-offline-symbolic", "action-unavailable-symbolic"),
         "Airplane Mode", sh->airplane_on ? "On" : "Off", sh->airplane_on, false,
         G_CALLBACK(on_tile_airplane));
 
     /* 4. Wi-Fi Hotspot (Flexible — auto-removed if no Wi-Fi card) */
     if (sh->has_wifi) {
-        tiles[cnt++] = make_split_tile(sh, "network-wireless-hotspot-symbolic",
+        tiles[cnt++] = make_split_tile(sh, cc_pick_icon("network-wireless-hotspot-symbolic", "network-wireless-signal-excellent-symbolic", "network-wireless-symbolic"),
             "Hotspot", sh->hotspot_on ? sh->hotspot_ssid : "Off", sh->hotspot_on,
             G_CALLBACK(on_tile_hs_toggle), G_CALLBACK(on_tile_hs_open));
     }
 
     /* 5. Power Mode (ALWAYS visible — opens 3-mode selector, NOT a toggle!) */
     const char *pm_lbl = (sh->power_mode == 0) ? "Power Saving" : (sh->power_mode == 2 ? "Power Mode" : "Normal");
-    tiles[cnt++] = make_full_tile(sh, "power-profile-balanced-symbolic",
+    tiles[cnt++] = make_full_tile(sh, cc_pick_icon("power-profile-balanced-symbolic", "preferences-system-power-symbolic", "utilities-system-monitor-symbolic"),
         "Power Mode", pm_lbl, (sh->power_mode != 1), true,
         G_CALLBACK(on_tile_power_open));
 
@@ -1268,12 +1288,12 @@ static void cc_rebuild_tiles(HikmahShell *sh) {
     }
 
     /* 7. Eye Comfort (ALWAYS visible — blue light warm filter) */
-    tiles[cnt++] = make_full_tile(sh, "night-light-symbolic",
+    tiles[cnt++] = make_full_tile(sh, cc_pick_icon("night-light-symbolic", "weather-clear-night-symbolic", "display-brightness-symbolic"),
         "Eye Comfort", sh->eye_comfort_on ? "On" : "Off", sh->eye_comfort_on, false,
         G_CALLBACK(on_tile_eye_comfort));
 
     /* 8. Do Not Disturb (ALWAYS visible — live-synced with Notification Center) */
-    tiles[cnt++] = make_full_tile(sh, "notifications-disabled-symbolic",
+    tiles[cnt++] = make_full_tile(sh, cc_pick_icon("notifications-disabled-symbolic", "action-unavailable-symbolic", "audio-volume-muted-symbolic"),
         "Do Not Disturb", sh->dnd_enabled ? "On" : "Off", sh->dnd_enabled, false,
         G_CALLBACK(on_tile_dnd));
 
@@ -1395,7 +1415,7 @@ static void cc_update_sliders_and_footer(HikmahShell *sh) {
             char bbuf[16];
             snprintf(bbuf, sizeof(bbuf), "%d%%", sh->brightness_pct);
             gtk_label_set_text(GTK_LABEL(sh->cc_bright_pct_lbl), bbuf);
-            gtk_widget_show_all(sh->cc_bright_row);
+            show_slot_force(sh->cc_bright_row);
         } else {
             gtk_widget_hide(sh->cc_bright_row);
         }
@@ -1420,7 +1440,7 @@ static void cc_update_sliders_and_footer(HikmahShell *sh) {
             gtk_image_set_from_icon_name(GTK_IMAGE(sh->cc_foot_bat_img),
                 battery_icon_name(sh->bat_pct, sh->bat_charging), GTK_ICON_SIZE_MENU);
             gtk_label_set_text(GTK_LABEL(sh->cc_foot_bat_lbl), bbuf);
-            gtk_widget_show_all(sh->cc_foot_bat_box);
+            show_slot_force(sh->cc_foot_bat_box);
         } else {
             gtk_widget_hide(sh->cc_foot_bat_box);
         }
@@ -1556,8 +1576,8 @@ static GtkWidget *build_power_subpage(HikmahShell *sh) {
 
     const char *modes[3][3] = {
         { "battery-low-symbolic",               "Power Saving", "Reduce CPU frequency to extend battery life" },
-        { "power-profile-balanced-symbolic",    "Normal",       "Balanced performance and power efficiency"   },
-        { "power-profile-performance-symbolic", "Power Mode",   "Maximum CPU clock and responsiveness"        }
+        { cc_pick_icon("power-profile-balanced-symbolic", "preferences-system-power-symbolic", "utilities-system-monitor-symbolic"),    "Normal",       "Balanced performance and power efficiency"   },
+        { cc_pick_icon("power-profile-performance-symbolic", "battery-full-charged-symbolic", "weather-clear-symbolic"), "Power Mode",   "Maximum CPU clock and responsiveness"        }
     };
     for (int i = 0; i < 3; i++) {
         GtkWidget *btn = gtk_button_new();

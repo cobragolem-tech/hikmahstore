@@ -1754,7 +1754,7 @@ static void populate_overflow_popup(HikmahShell *sh) {
         gtk_box_pack_start(GTK_BOX(row), lbl, TRUE, TRUE, 0);
 
         if (g->win_count > 1) {
-            char cb[12];
+            char cb[16];
             snprintf(cb, sizeof(cb), "(%d)", g->win_count);
             GtkWidget *cl = gtk_label_new(cb);
             gtk_style_context_add_class(gtk_widget_get_style_context(cl), "dock-count");
@@ -2015,7 +2015,7 @@ static void hikmah_rebuild_dock_now(HikmahShell *sh) {
         gtk_box_pack_start(GTK_BOX(content), ic, FALSE, FALSE, 0);
 
         if (g->win_count > 1) {
-            char cbuf[8];
+            char cbuf[16];
             snprintf(cbuf, sizeof(cbuf), "%d", g->win_count);
             GtkWidget *clbl = gtk_label_new(cbuf);
             gtk_style_context_add_class(gtk_widget_get_style_context(clbl), "dock-count");

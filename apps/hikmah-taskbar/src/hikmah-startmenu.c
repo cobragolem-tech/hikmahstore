@@ -282,7 +282,7 @@ static void add_app_to_desktop(HikmahShell *sh, const char *app_id) {
     const AppEntry *a = hikmah_find_app_by_id(sh, app_id);
     if (!a || !a->desktop_path[0]) return;
 
-    char dst[640];
+    char dst[768];
     snprintf(dst, sizeof(dst), "%s/Desktop/%s.desktop", sh->home_dir, a->id);
     FILE *in = fopen(a->desktop_path, "rb");
     if (!in) return;
