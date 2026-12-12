@@ -2,19 +2,19 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-12T03:52:01Z",
+  "updated_utc": "2026-12-12T05:09:56Z",
   "apps": [
     {
       "id": "hikmah-taskbar",
       "name": "Hikmah Taskbar",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "category": "System",
       "arch": "amd64",
-      "description": "Native GTK3/C Taskbar and Classic 7 Solid Dark Start Menu for Hikmah OS 2.0",
-      "package": "pool/hikmah-taskbar_2.0.0_amd64.hik",
+      "description": "Responsive Light/Dark Docklike Taskbar with live XComposite previews, drag-swap, pin/unpin, notifications and Peek Desktop",
+      "package": "pool/hikmah-taskbar_2.1.0_amd64.hik",
       "icon": "apps/hikmah-taskbar/icon.png",
-      "size_bytes": 16424,
-      "sha256": "a7ead26fbcbd31f6d505aae7eae978e83efb11e4a1cd3129026d8760abc7cc71"
+      "size_bytes": 29508,
+      "sha256": "4d21d0d4d21d5b865f624a08efa5774d742458889b342d9e7b75c5d552e0b3ce"
     },
     {
       "id": "markaz",
