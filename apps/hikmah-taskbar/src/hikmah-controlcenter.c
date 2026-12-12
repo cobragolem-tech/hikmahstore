@@ -767,6 +767,9 @@ void hikmah_cc_hide(HikmahShell *sh) {
     if (sh->cc_pill_ev) {
         gtk_style_context_remove_class(gtk_widget_get_style_context(sh->cc_pill_ev), "active");
     }
+#ifdef HIKMAH_STANDALONE_CC
+    gtk_main_quit();
+#endif
 }
 
 static gboolean cc_check_inactive_cb(gpointer data) {
@@ -1250,6 +1253,14 @@ static void on_tile_dnd(GtkWidget *b, gpointer d) {
     hikmah_sync_dnd_ui(sh);
     cc_rebuild_tiles(sh);
 }
+static void on_tile_appearance(GtkWidget *b, gpointer d) {
+    (void)b; HikmahShell *sh = d;
+    hikmah_cc_hide(sh);
+    if (access("/usr/bin/hikmah-settings", X_OK) == 0)
+        hikmah_spawn_detached("/usr/bin/hikmah-settings appearance");
+    else
+        hikmah_open_taskbar_settings(sh);
+}
 
 static GtkWidget *make_split_tile(HikmahShell *sh, const char *icon_name, const char *title,
                                   const char *sub, bool is_on, GCallback toggle_cb, GCallback open_cb) {
@@ -1402,6 +1413,13 @@ static void cc_rebuild_tiles(HikmahShell *sh) {
         "Do Not Disturb", sh->dnd_enabled ? "On" : "Off", sh->dnd_enabled, false,
         G_CALLBACK(on_tile_dnd));
 
+    /* 9. Appearance (Opens Settings -> Appearance: Light/Dark Adwaita, Wallpaper, Icons & Cursors) */
+    if (access("/usr/bin/hikmah-settings", X_OK) == 0) {
+        tiles[cnt++] = make_full_tile(sh, cc_pick_icon("preferences-desktop-theme-symbolic", "applications-graphics-symbolic", "emblem-system-symbolic"),
+            "Appearance", sh->dark_theme ? "Dark" : "Light", false, true,
+            G_CALLBACK(on_tile_appearance));
+    }
+
     for (int i = 0; i < cnt; i++) {
         gtk_grid_attach(GTK_GRID(sh->cc_tiles_grid), tiles[i], i % 2, i / 2, 1, 1);
     }
@@ -1511,7 +1529,8 @@ static void on_cc_footer_settings_clicked(GtkWidget *btn, gpointer data) {
     (void)btn;
     HikmahShell *sh = (HikmahShell *)data;
     hikmah_cc_hide(sh);
-    hikmah_open_taskbar_settings(sh);
+    if (access("/usr/bin/hikmah-settings", X_OK) == 0) hikmah_spawn_detached("/usr/bin/hikmah-settings");
+    else hikmah_open_taskbar_settings(sh);
 }
 
 static void cc_update_sliders_and_footer(HikmahShell *sh) {

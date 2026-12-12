@@ -347,7 +347,9 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
 
     GtkSettings *gs = gtk_settings_get_default();
     if (gs) {
-        g_object_set(G_OBJECT(gs), "gtk-application-prefer-dark-theme", dk ? TRUE : FALSE, NULL);
+        g_object_set(G_OBJECT(gs),
+            "gtk-theme-name", dk ? "Adwaita-dark" : "Adwaita",
+            "gtk-application-prefer-dark-theme", dk ? TRUE : FALSE, NULL);
     }
 
     const char *pane_bg  = dk ? "#12171e" : "#ffffff";
@@ -2965,7 +2967,8 @@ void hikmah_open_taskbar_settings(HikmahShell *sh) {
 /* ==================== EMPTY TASKBAR RIGHT-CLICK MENU ==================== */
 static void on_tb_ctx_settings(GtkWidget *m, gpointer data) {
     (void)m;
-    hikmah_open_taskbar_settings((HikmahShell *)data);
+    if (access("/usr/bin/hikmah-settings", X_OK) == 0) hikmah_spawn_detached("/usr/bin/hikmah-settings taskbar");
+    else hikmah_open_taskbar_settings((HikmahShell *)data);
 }
 
 static void on_tb_ctx_lock(GtkWidget *m, gpointer data) {
@@ -3568,6 +3571,35 @@ int main(int argc, char **argv) {
     update_responsive_metrics(&sh);
     hikmah_apply_theme_css(&sh);
 
+#if defined(HIKMAH_STANDALONE_SM)
+    (void)build_taskbar_window; (void)build_overflow_popup; (void)build_preview_popup;
+    (void)build_calendar_flyout; (void)build_toast_window; (void)build_tray_popup;
+    (void)on_screen_resized; (void)on_wnck_opened; (void)on_wnck_closed; (void)on_wnck_active;
+    (void)on_wnck_win_changed; (void)on_wnck_state_changed; (void)hikmah_rebuild_dock_now;
+    (void)on_dbus_acquired; (void)update_clock_cb; (void)position_taskbar; (void)setup_x11_system_tray_owner;
+    hikmah_startmenu_init(&sh);
+    setup_global_super_key(&sh);
+    g_unix_signal_add(SIGUSR1, on_sigusr1, &sh);
+    g_unix_signal_add(SIGUSR2, on_sigusr2, &sh);
+    if (argc <= 1 || strcmp(argv[1], "--daemon") != 0) {
+        hikmah_startmenu_toggle(&sh);
+    }
+    gtk_main();
+    return 0;
+#elif defined(HIKMAH_STANDALONE_CC)
+    (void)build_taskbar_window; (void)build_overflow_popup; (void)build_preview_popup;
+    (void)build_calendar_flyout; (void)build_toast_window; (void)build_tray_popup;
+    (void)setup_global_super_key; (void)on_screen_resized; (void)on_wnck_opened;
+    (void)on_wnck_closed; (void)on_wnck_active; (void)on_wnck_win_changed;
+    (void)on_wnck_state_changed; (void)hikmah_rebuild_dock_now; (void)on_dbus_acquired;
+    (void)update_clock_cb; (void)position_taskbar; (void)setup_x11_system_tray_owner;
+    (void)on_sigusr2;
+    hikmah_cc_init(&sh);
+    g_unix_signal_add(SIGUSR1, on_sigusr1, &sh);
+    hikmah_cc_toggle(&sh);
+    gtk_main();
+    return 0;
+#else
     build_taskbar_window(&sh);
     build_overflow_popup(&sh);
     build_preview_popup(&sh);
@@ -3622,4 +3654,5 @@ int main(int argc, char **argv) {
     gtk_main();
     if (sh.dbus_owner_id) g_bus_unown_name(sh.dbus_owner_id);
     return 0;
+#endif
 }

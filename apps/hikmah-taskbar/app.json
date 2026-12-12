@@ -1,12 +1,12 @@
 {
   "id": "hikmah-taskbar",
   "name": "Hikmah Taskbar",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "category": "System",
   "arch": "amd64",
-  "description": "Hikmah Shell v2.7.0: Metro Taskbar, Start Menu, Control Center & Android 4-Card Notification Toasts",
-  "package": "pool/hikmah-taskbar_2.7.0_amd64.hik",
+  "description": "Hikmah Taskbar v2.8.0 with Appearance Tile, Android Toasts & Settings Integration",
+  "package": "pool/hikmah-taskbar_2.8.0_amd64.hik",
   "icon": "apps/hikmah-taskbar/icon.png",
-  "size_bytes": 66788,
-  "sha256": "9661b05336a813cf379ca5983b4e31e122bf0c7932370c84abd92a3f6b2b55b7"
+  "size_bytes": 99724,
+  "sha256": "44f6f3eb730a3f6d43c313334a15ac7d826f685196647d2230938a4c65b823f8"
 }
