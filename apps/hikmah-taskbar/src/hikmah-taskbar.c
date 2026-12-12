@@ -379,7 +379,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         ".sm-prog-btn { padding: 4px 8px; margin: 1px 4px; border-radius: 2px; background-color: transparent; "
         "  border: 1px solid transparent; color: %s; font-size: 12px; box-shadow: none; }\n"
         ".sm-prog-btn:hover { background-color: %s; border-color: %s; }\n"
-        ".sm-prog-btn.kb-selected { background-color: %s; border-color: %s; color: #ffffff; }\n"
+        ".sm-prog-btn.kb-selected, .sm-all-btn.kb-selected, .sm-place-btn.kb-selected, .sm-user-btn.kb-selected, .sd-main.kb-selected, .sd-arrow.kb-selected { background-color: %s; border-color: %s; color: #ffffff; }\n"
         ".az-hdr-btn { padding: 2px 10px; margin: 2px 4px; border-radius: 2px; background-color: transparent; "
         "  border: 1px solid transparent; color: %s; font-size: 13px; font-weight: 700; box-shadow: none; }\n"
         ".az-hdr-btn:hover { background-color: %s; }\n"
@@ -1761,7 +1761,8 @@ static gboolean cal_focus_hide_cb(gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     sh->cal_focus_hide_timer = 0;
     if (sh->cal_win && gtk_widget_get_visible(sh->cal_win) &&
-        !gtk_window_is_active(GTK_WINDOW(sh->cal_win))) {
+        !gtk_window_is_active(GTK_WINDOW(sh->cal_win)) &&
+        !gtk_window_has_toplevel_focus(GTK_WINDOW(sh->cal_win))) {
         hide_calendar_flyout(sh);
     }
     return G_SOURCE_REMOVE;
@@ -2198,7 +2199,7 @@ static void build_calendar_flyout(HikmahShell *sh) {
     sh->cal_win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(sh->cal_win, "hikmah-cal-flyout");
     gtk_window_set_decorated(GTK_WINDOW(sh->cal_win), FALSE);
-    gtk_window_set_type_hint(GTK_WINDOW(sh->cal_win), GDK_WINDOW_TYPE_HINT_UTILITY);
+    gtk_window_set_type_hint(GTK_WINDOW(sh->cal_win), GDK_WINDOW_TYPE_HINT_NORMAL);
     gtk_window_set_gravity(GTK_WINDOW(sh->cal_win), GDK_GRAVITY_NORTH_WEST);
     gtk_window_set_skip_taskbar_hint(GTK_WINDOW(sh->cal_win), TRUE);
     gtk_window_set_skip_pager_hint(GTK_WINDOW(sh->cal_win), TRUE);

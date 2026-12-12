@@ -172,10 +172,17 @@ typedef struct {
     int sm_last_placed_w, sm_last_placed_h;
     GtkWidget *az_letter_headers[27];
 
-    /* Start Menu Keyboard Navigation rows */
+    /* Start Menu Full Keyboard Navigation (Tab Zones + Arrows + Enter) */
+    int sm_kb_zone;         /* 0=Search, 1=AppList, 2=AllBtn, 3=RightPane, 4=ShutDown, 5=PowerArrow */
     GtkWidget *sm_rows[MAX_APPS];
     int sm_row_count;
     int sm_sel_idx;
+    GtkWidget *sm_right_items[24];
+    int sm_right_count;
+    int sm_right_idx;
+    GtkWidget *sm_sd_main_btn;
+    GtkWidget *sm_sd_arr_btn;
+    gint64 sm_opened_us;
 
     /* Start Menu Persistent Pins & Auto-Recent Apps */
     char sm_pins[MAX_PINS][128];

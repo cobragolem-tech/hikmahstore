@@ -1,14 +1,24 @@
 /*
- * Hikmah Start Menu — Keyboard-Ready & Focus-Safe (Phase 4 Fix 2)
+ * Hikmah Start Menu — 100% Mouse-Free Keyboard Navigation & Focus-Safe (Phase 4 Fix 3)
  */
 
 #include "hikmah-taskbar.h"
+
+enum {
+    KB_ZONE_SEARCH      = 0,
+    KB_ZONE_APPLIST     = 1,
+    KB_ZONE_ALL_BTN     = 2,
+    KB_ZONE_RIGHT_PANE  = 3,
+    KB_ZONE_SHUTDOWN    = 4,
+    KB_ZONE_POWER_ARROW = 5
+};
 
 static GtkTargetEntry SM_DND_TARGETS[] = {
     { (gchar *)"text/uri-list", 0, 0 }
 };
 
 static void render_sm_view(HikmahShell *sh);
+static void sm_apply_kb_highlight(HikmahShell *sh);
 
 /* ==================== PERSISTENT START PINS & TOP-4 RECENT ==================== */
 static void save_sm_pins(HikmahShell *sh) {
@@ -135,7 +145,7 @@ void hikmah_startmenu_record_launch(HikmahShell *sh, const char *app_id) {
     save_recents(sh);
 }
 
-/* ==================== PIXEL-FLUSH PLACEMENT & SAFE FOCUS HANDLING ==================== */
+/* ==================== PIXEL-FLUSH PLACEMENT & BULLETPROOF FOCUS ==================== */
 static void place_start_menu_flush(HikmahShell *sh, int actual_h) {
     int bh = hikmah_effective_bar_h(sh);
     int mx = sh->mon_x;
@@ -155,12 +165,31 @@ static void on_sm_size_allocate(GtkWidget *w, GdkRectangle *alloc, gpointer data
     }
 }
 
+static void force_x11_focus_menu(HikmahShell *sh) {
+    if (!sh->menu_win || !gtk_widget_get_visible(sh->menu_win)) return;
+    gtk_window_present_with_time(GTK_WINDOW(sh->menu_win), GDK_CURRENT_TIME);
+    GdkWindow *gw = gtk_widget_get_window(sh->menu_win);
+    GdkDisplay *gdpy = gdk_display_get_default();
+    if (gw && gdpy) {
+        Display *xdpy = gdk_x11_display_get_xdisplay(gdpy);
+        Window xid = gdk_x11_window_get_xid(gw);
+        if (xdpy && xid) {
+            gdk_x11_display_error_trap_push(gdpy);
+            XSetInputFocus(xdpy, xid, RevertToParent, CurrentTime);
+            XSync(xdpy, False);
+            gdk_x11_display_error_trap_pop_ignored(gdpy);
+        }
+    }
+    gtk_widget_grab_focus(sh->sm_search_entry);
+}
+
 static gboolean sm_post_show_place_idle(gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     if (sh->menu_win && gtk_widget_get_visible(sh->menu_win)) {
         int aw = 0, ah = 0;
         gtk_window_get_size(GTK_WINDOW(sh->menu_win), &aw, &ah);
         if (ah > 0) place_start_menu_flush(sh, ah);
+        force_x11_focus_menu(sh);
     }
     return G_SOURCE_REMOVE;
 }
@@ -182,37 +211,67 @@ void hikmah_startmenu_hide(HikmahShell *sh) {
     }
 }
 
-/* ==================== KEYBOARD SELECTION HIGHLIGHT + AUTO-SCROLL ==================== */
-static void sm_set_selected_index(HikmahShell *sh, int idx) {
-    if (sh->sm_row_count <= 0) {
-        sh->sm_sel_idx = -1;
-        return;
+/* ==================== UNIFIED KEYBOARD HIGHLIGHT ENGINE ==================== */
+static void sm_clear_all_kb_highlights(HikmahShell *sh) {
+    for (int i = 0; i < sh->sm_row_count; i++) {
+        if (sh->sm_rows[i]) {
+            gtk_style_context_remove_class(gtk_widget_get_style_context(sh->sm_rows[i]), "kb-selected");
+        }
     }
-    if (idx < 0) idx = sh->sm_row_count - 1;
-    if (idx >= sh->sm_row_count) idx = 0;
-
-    if (sh->sm_sel_idx >= 0 && sh->sm_sel_idx < sh->sm_row_count && sh->sm_rows[sh->sm_sel_idx]) {
-        gtk_style_context_remove_class(gtk_widget_get_style_context(sh->sm_rows[sh->sm_sel_idx]), "kb-selected");
+    for (int i = 0; i < sh->sm_right_count; i++) {
+        if (sh->sm_right_items[i]) {
+            gtk_style_context_remove_class(gtk_widget_get_style_context(sh->sm_right_items[i]), "kb-selected");
+        }
     }
-    sh->sm_sel_idx = idx;
-    GtkWidget *w = sh->sm_rows[idx];
-    if (!w) return;
-    gtk_style_context_add_class(gtk_widget_get_style_context(w), "kb-selected");
+    if (sh->sm_all_btn) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(sh->sm_all_btn), "kb-selected");
+    }
+    if (sh->sm_sd_main_btn) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(sh->sm_sd_main_btn), "kb-selected");
+    }
+    if (sh->sm_sd_arr_btn) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(sh->sm_sd_arr_btn), "kb-selected");
+    }
+}
 
-    /* Ensure selected row stays visible inside scroll viewport */
-    if (sh->sm_scroll) {
-        GdkRectangle alloc;
-        gtk_widget_get_allocation(w, &alloc);
-        GtkAdjustment *vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sh->sm_scroll));
-        if (vadj && alloc.height > 0) {
-            gdouble cur = gtk_adjustment_get_value(vadj);
-            gdouble page = gtk_adjustment_get_page_size(vadj);
-            if ((gdouble)alloc.y < cur) {
-                gtk_adjustment_set_value(vadj, (gdouble)alloc.y);
-            } else if ((gdouble)(alloc.y + alloc.height) > cur + page) {
-                gtk_adjustment_set_value(vadj, (gdouble)(alloc.y + alloc.height) - page);
+static void sm_scroll_row_into_view(HikmahShell *sh, GtkWidget *w) {
+    if (!w || !sh->sm_scroll) return;
+    GdkRectangle alloc;
+    gtk_widget_get_allocation(w, &alloc);
+    GtkAdjustment *vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sh->sm_scroll));
+    if (vadj && alloc.height > 0) {
+        gdouble cur  = gtk_adjustment_get_value(vadj);
+        gdouble page = gtk_adjustment_get_page_size(vadj);
+        if ((gdouble)alloc.y < cur) {
+            gtk_adjustment_set_value(vadj, (gdouble)alloc.y);
+        } else if ((gdouble)(alloc.y + alloc.height) > cur + page) {
+            gtk_adjustment_set_value(vadj, (gdouble)(alloc.y + alloc.height) - page);
+        }
+    }
+}
+
+static void sm_apply_kb_highlight(HikmahShell *sh) {
+    sm_clear_all_kb_highlights(sh);
+
+    if (sh->sm_kb_zone == KB_ZONE_APPLIST) {
+        if (sh->sm_row_count > 0) {
+            if (sh->sm_sel_idx < 0 || sh->sm_sel_idx >= sh->sm_row_count) sh->sm_sel_idx = 0;
+            GtkWidget *w = sh->sm_rows[sh->sm_sel_idx];
+            if (w) {
+                gtk_style_context_add_class(gtk_widget_get_style_context(w), "kb-selected");
+                sm_scroll_row_into_view(sh, w);
             }
         }
+    } else if (sh->sm_kb_zone == KB_ZONE_ALL_BTN && sh->sm_all_btn) {
+        gtk_style_context_add_class(gtk_widget_get_style_context(sh->sm_all_btn), "kb-selected");
+    } else if (sh->sm_kb_zone == KB_ZONE_RIGHT_PANE && sh->sm_right_count > 0) {
+        if (sh->sm_right_idx < 0 || sh->sm_right_idx >= sh->sm_right_count) sh->sm_right_idx = 0;
+        GtkWidget *w = sh->sm_right_items[sh->sm_right_idx];
+        if (w) gtk_style_context_add_class(gtk_widget_get_style_context(w), "kb-selected");
+    } else if (sh->sm_kb_zone == KB_ZONE_SHUTDOWN && sh->sm_sd_main_btn) {
+        gtk_style_context_add_class(gtk_widget_get_style_context(sh->sm_sd_main_btn), "kb-selected");
+    } else if (sh->sm_kb_zone == KB_ZONE_POWER_ARROW && sh->sm_sd_arr_btn) {
+        gtk_style_context_add_class(gtk_widget_get_style_context(sh->sm_sd_arr_btn), "kb-selected");
     }
 }
 
@@ -286,7 +345,7 @@ static void on_sm_ctx_deactivate(GtkWidget *menu, gpointer data) {
     sh->sm_ctx_open = false;
     hikmah_destroy_menu_deferred(menu);
     if (sh->menu_win && gtk_widget_get_visible(sh->menu_win)) {
-        gtk_window_present_with_time(GTK_WINDOW(sh->menu_win), gtk_get_current_event_time());
+        force_x11_focus_menu(sh);
     }
 }
 
@@ -404,9 +463,7 @@ static GtkWidget *make_app_row(HikmahShell *sh, const AppEntry *a) {
         g_signal_connect(btn, "drag-data-get", G_CALLBACK(on_sm_drag_data_get), sh);
     }
 
-    if (sh->sm_row_count < MAX_APPS) {
-        sh->sm_rows[sh->sm_row_count++] = btn;
-    }
+    if (sh->sm_row_count < MAX_APPS) sh->sm_rows[sh->sm_row_count++] = btn;
     return btn;
 }
 
@@ -480,9 +537,7 @@ static void search_files_rec(const char *dir_path, const char *q, int depth,
             snprintf(h->path, sizeof(h->path), "%.639s", full);
             h->is_dir = is_dir;
         }
-        if (is_dir && depth < 3) {
-            search_files_rec(full, q, depth + 1, hits, hit_cnt, max_hits);
-        }
+        if (is_dir && depth < 3) search_files_rec(full, q, depth + 1, hits, hit_cnt, max_hits);
     }
     closedir(d);
 }
@@ -566,8 +621,10 @@ static void render_sm_view(HikmahShell *sh) {
             gtk_style_context_add_class(gtk_widget_get_style_context(nf), "sm-muted");
             gtk_box_pack_start(GTK_BOX(sh->sm_list_box), nf, FALSE, FALSE, 4);
         }
-        /* Highlight first search result automatically so Enter launches immediately */
-        if (sh->sm_row_count > 0) sm_set_selected_index(sh, 0);
+        if (sh->sm_row_count > 0) {
+            sh->sm_kb_zone = KB_ZONE_APPLIST;
+            sh->sm_sel_idx = 0;
+        }
     } else if (sh->sm_view == SM_VIEW_AZ_GRID) {
         gtk_label_set_text(GTK_LABEL(sh->sm_all_lbl), "◂  Back to All Programs");
         bool present[27] = { false };
@@ -663,9 +720,10 @@ static void render_sm_view(HikmahShell *sh) {
     }
 
     gtk_widget_show_all(sh->sm_list_box);
+    sm_apply_kb_highlight(sh);
 }
 
-/* ==================== SEARCH, ARROW-KEY NAV & DEBOUNCED FOCUS-OUT ==================== */
+/* ==================== SEARCH, FULL TAB/ARROW NAVIGATION & SAFE DEACTIVATE ==================== */
 static void on_sm_search_changed(GtkEntry *e, gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     const char *q = gtk_entry_get_text(e);
@@ -673,6 +731,7 @@ static void on_sm_search_changed(GtkEntry *e, gpointer data) {
         sh->sm_view = SM_VIEW_SEARCH;
     } else if (sh->sm_view == SM_VIEW_SEARCH) {
         sh->sm_view = SM_VIEW_DEFAULT;
+        sh->sm_kb_zone = KB_ZONE_SEARCH;
     }
     render_sm_view(sh);
 }
@@ -690,7 +749,46 @@ static void on_sm_all_clicked(GtkWidget *b, gpointer data) {
     } else {
         sh->sm_view = SM_VIEW_ALL_AZ;
     }
+    sh->sm_kb_zone = KB_ZONE_APPLIST;
+    sh->sm_sel_idx = 0;
     render_sm_view(sh);
+    gtk_widget_grab_focus(sh->sm_search_entry);
+}
+
+static void sm_activate_current_kb_item(HikmahShell *sh) {
+    if (sh->sm_kb_zone == KB_ZONE_ALL_BTN && sh->sm_all_btn) {
+        gtk_button_clicked(GTK_BUTTON(sh->sm_all_btn));
+        return;
+    }
+    if (sh->sm_kb_zone == KB_ZONE_RIGHT_PANE && sh->sm_right_idx >= 0 && sh->sm_right_idx < sh->sm_right_count) {
+        gtk_button_clicked(GTK_BUTTON(sh->sm_right_items[sh->sm_right_idx]));
+        return;
+    }
+    if (sh->sm_kb_zone == KB_ZONE_SHUTDOWN && sh->sm_sd_main_btn) {
+        gtk_button_clicked(GTK_BUTTON(sh->sm_sd_main_btn));
+        return;
+    }
+    if (sh->sm_kb_zone == KB_ZONE_POWER_ARROW && sh->sm_sd_arr_btn) {
+        gtk_button_clicked(GTK_BUTTON(sh->sm_sd_arr_btn));
+        return;
+    }
+    if (sh->sm_row_count > 0) {
+        int idx = (sh->sm_sel_idx >= 0 && sh->sm_sel_idx < sh->sm_row_count) ? sh->sm_sel_idx : 0;
+        GtkWidget *row_w = sh->sm_rows[idx];
+        if (row_w) {
+            const char *exec_cmd = (const char *)g_object_get_data(G_OBJECT(row_w), "app-exec");
+            if (exec_cmd && exec_cmd[0]) {
+                const char *app_id = (const char *)g_object_get_data(G_OBJECT(row_w), "app-id");
+                launch_app_entry(sh, app_id, exec_cmd);
+                return;
+            }
+            const char *fpath = (const char *)g_object_get_data(G_OBJECT(row_w), "file-path");
+            if (fpath && fpath[0]) {
+                on_sm_file_click(row_w, sh);
+                return;
+            }
+        }
+    }
 }
 
 static gboolean on_sm_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
@@ -703,10 +801,11 @@ static gboolean on_sm_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
     }
 
     if (ev->keyval == GDK_KEY_Escape) {
-        if (sh->sm_view != SM_VIEW_DEFAULT) {
+        const char *q = gtk_entry_get_text(GTK_ENTRY(sh->sm_search_entry));
+        if ((q && q[0]) || sh->sm_view != SM_VIEW_DEFAULT) {
             gtk_entry_set_text(GTK_ENTRY(sh->sm_search_entry), "");
             sh->sm_view = SM_VIEW_DEFAULT;
-            gtk_widget_grab_focus(sh->menu_win);
+            sh->sm_kb_zone = KB_ZONE_SEARCH;
             render_sm_view(sh);
             return TRUE;
         }
@@ -714,83 +813,128 @@ static gboolean on_sm_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
         return TRUE;
     }
 
-    /* Up / Down Arrow Navigation across visible apps/files (NEVER closes menu!) */
+    /* TAB / SHIFT+TAB: Cycle cleanly across ALL Start Menu zones! */
+    if (ev->keyval == GDK_KEY_Tab || ev->keyval == GDK_KEY_ISO_Left_Tab) {
+        bool rev = (ev->keyval == GDK_KEY_ISO_Left_Tab) || ((ev->state & GDK_SHIFT_MASK) != 0);
+        int z = sh->sm_kb_zone;
+        for (int tries = 0; tries < 6; tries++) {
+            z = rev ? ((z + 5) % 6) : ((z + 1) % 6);
+            if (z == KB_ZONE_APPLIST && sh->sm_row_count <= 0) continue;
+            if (z == KB_ZONE_RIGHT_PANE && sh->sm_right_count <= 0) continue;
+            break;
+        }
+        sh->sm_kb_zone = z;
+        if (z == KB_ZONE_APPLIST && sh->sm_sel_idx < 0) sh->sm_sel_idx = 0;
+        if (z == KB_ZONE_RIGHT_PANE && sh->sm_right_idx < 0) sh->sm_right_idx = 0;
+        sm_apply_kb_highlight(sh);
+        return TRUE;
+    }
+
+    /* UP / DOWN ARROWS: Smooth step navigation within Left Pane OR Right Pane */
     if (ev->keyval == GDK_KEY_Down) {
-        if (sh->sm_row_count > 0) {
-            int next = (sh->sm_sel_idx < 0) ? 0 : (sh->sm_sel_idx + 1);
-            sm_set_selected_index(sh, next);
+        if (sh->sm_kb_zone == KB_ZONE_SEARCH) {
+            if (sh->sm_row_count > 0) { sh->sm_kb_zone = KB_ZONE_APPLIST; sh->sm_sel_idx = 0; }
+            else { sh->sm_kb_zone = KB_ZONE_ALL_BTN; }
+        } else if (sh->sm_kb_zone == KB_ZONE_APPLIST) {
+            if (sh->sm_sel_idx + 1 < sh->sm_row_count) sh->sm_sel_idx++;
+            else sh->sm_kb_zone = KB_ZONE_ALL_BTN;
+        } else if (sh->sm_kb_zone == KB_ZONE_ALL_BTN) {
+            if (sh->sm_row_count > 0) { sh->sm_kb_zone = KB_ZONE_APPLIST; sh->sm_sel_idx = 0; }
+        } else if (sh->sm_kb_zone == KB_ZONE_RIGHT_PANE) {
+            if (sh->sm_right_idx + 1 < sh->sm_right_count) sh->sm_right_idx++;
+            else sh->sm_kb_zone = KB_ZONE_SHUTDOWN;
+        } else if (sh->sm_kb_zone == KB_ZONE_SHUTDOWN || sh->sm_kb_zone == KB_ZONE_POWER_ARROW) {
+            sh->sm_kb_zone = KB_ZONE_RIGHT_PANE;
+            sh->sm_right_idx = 0;
         }
+        sm_apply_kb_highlight(sh);
         return TRUE;
     }
+
     if (ev->keyval == GDK_KEY_Up) {
-        if (sh->sm_row_count > 0) {
-            int prev = (sh->sm_sel_idx < 0) ? (sh->sm_row_count - 1) : (sh->sm_sel_idx - 1);
-            sm_set_selected_index(sh, prev);
+        if (sh->sm_kb_zone == KB_ZONE_SEARCH) {
+            sh->sm_kb_zone = KB_ZONE_ALL_BTN;
+        } else if (sh->sm_kb_zone == KB_ZONE_APPLIST) {
+            if (sh->sm_sel_idx > 0) sh->sm_sel_idx--;
+            else sh->sm_kb_zone = KB_ZONE_ALL_BTN;
+        } else if (sh->sm_kb_zone == KB_ZONE_ALL_BTN) {
+            if (sh->sm_row_count > 0) { sh->sm_kb_zone = KB_ZONE_APPLIST; sh->sm_sel_idx = sh->sm_row_count - 1; }
+        } else if (sh->sm_kb_zone == KB_ZONE_RIGHT_PANE) {
+            if (sh->sm_right_idx > 0) sh->sm_right_idx--;
+            else sh->sm_kb_zone = KB_ZONE_SHUTDOWN;
+        } else if (sh->sm_kb_zone == KB_ZONE_SHUTDOWN || sh->sm_kb_zone == KB_ZONE_POWER_ARROW) {
+            sh->sm_kb_zone = KB_ZONE_RIGHT_PANE;
+            sh->sm_right_idx = sh->sm_right_count - 1;
         }
+        sm_apply_kb_highlight(sh);
         return TRUE;
     }
 
-    /* Enter launches currently arrow-selected row (or first row if none selected) */
+    /* LEFT / RIGHT ARROWS (when Search box is empty): Jump between Left Pane, Right Pane & Power Arrow */
+    const char *cur_q = gtk_entry_get_text(GTK_ENTRY(sh->sm_search_entry));
+    bool q_empty = (!cur_q || !cur_q[0]);
+    if (q_empty && ev->keyval == GDK_KEY_Right) {
+        if (sh->sm_kb_zone == KB_ZONE_SHUTDOWN) {
+            sh->sm_kb_zone = KB_ZONE_POWER_ARROW;
+        } else if (sh->sm_kb_zone != KB_ZONE_RIGHT_PANE && sh->sm_kb_zone != KB_ZONE_POWER_ARROW) {
+            sh->sm_kb_zone = KB_ZONE_RIGHT_PANE;
+            if (sh->sm_right_idx < 0) sh->sm_right_idx = 0;
+        }
+        sm_apply_kb_highlight(sh);
+        return TRUE;
+    }
+    if (q_empty && ev->keyval == GDK_KEY_Left) {
+        if (sh->sm_kb_zone == KB_ZONE_POWER_ARROW) {
+            sh->sm_kb_zone = KB_ZONE_SHUTDOWN;
+        } else if (sh->sm_kb_zone == KB_ZONE_RIGHT_PANE || sh->sm_kb_zone == KB_ZONE_SHUTDOWN) {
+            if (sh->sm_row_count > 0) { sh->sm_kb_zone = KB_ZONE_APPLIST; if (sh->sm_sel_idx < 0) sh->sm_sel_idx = 0; }
+            else sh->sm_kb_zone = KB_ZONE_ALL_BTN;
+        }
+        sm_apply_kb_highlight(sh);
+        return TRUE;
+    }
+
     if (ev->keyval == GDK_KEY_Return || ev->keyval == GDK_KEY_KP_Enter) {
-        if (sh->sm_row_count > 0) {
-            int idx = (sh->sm_sel_idx >= 0 && sh->sm_sel_idx < sh->sm_row_count) ? sh->sm_sel_idx : 0;
-            GtkWidget *row_w = sh->sm_rows[idx];
-            if (row_w) {
-                const char *exec_cmd = (const char *)g_object_get_data(G_OBJECT(row_w), "app-exec");
-                if (exec_cmd && exec_cmd[0]) {
-                    const char *app_id = (const char *)g_object_get_data(G_OBJECT(row_w), "app-id");
-                    launch_app_entry(sh, app_id, exec_cmd);
-                    return TRUE;
-                }
-                const char *fpath = (const char *)g_object_get_data(G_OBJECT(row_w), "file-path");
-                if (fpath && fpath[0]) {
-                    on_sm_file_click(row_w, sh);
-                    return TRUE;
-                }
-            }
-        }
+        sm_activate_current_kb_item(sh);
         return TRUE;
     }
 
-    /* Typing any printable char (or Backspace) immediately types into search bar! */
-    if (!gtk_widget_has_focus(sh->sm_search_entry) &&
-        !(ev->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK))) {
-        if (ev->keyval >= 0x20 && ev->keyval <= 0x7e) {
-            char ch_buf[2] = { (char)ev->keyval, 0 };
-            const char *cur = gtk_entry_get_text(GTK_ENTRY(sh->sm_search_entry));
-            gchar *next = g_strdup_printf("%s%s", cur ? cur : "", ch_buf);
+    if (!(ev->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK)) &&
+        ev->keyval >= 0x20 && ev->keyval <= 0x7e) {
+        sh->sm_kb_zone = KB_ZONE_SEARCH;
+        if (!gtk_widget_has_focus(sh->sm_search_entry)) {
             gtk_widget_grab_focus(sh->sm_search_entry);
-            gtk_entry_set_text(GTK_ENTRY(sh->sm_search_entry), next);
-            gtk_editable_set_position(GTK_EDITABLE(sh->sm_search_entry), -1);
-            g_free(next);
-            return TRUE;
         }
-        if (ev->keyval == GDK_KEY_BackSpace) {
-            gtk_widget_grab_focus(sh->sm_search_entry);
-            return FALSE;
-        }
+        return FALSE;
     }
+
     return FALSE;
 }
 
-static gboolean sm_focus_hide_cb(gpointer data) {
+static gboolean sm_check_inactive_cb(gpointer data) {
     HikmahShell *sh = (HikmahShell *)data;
     sh->sm_focus_hide_timer = 0;
-    if (!sh->sm_ctx_open && sh->menu_win && gtk_widget_get_visible(sh->menu_win) &&
-        !gtk_window_is_active(GTK_WINDOW(sh->menu_win))) {
+    if (sh->sm_ctx_open || !sh->menu_win || !gtk_widget_get_visible(sh->menu_win)) return G_SOURCE_REMOVE;
+    if ((g_get_monotonic_time() - sh->sm_opened_us) < 300000) return G_SOURCE_REMOVE;
+
+    if (!gtk_window_is_active(GTK_WINDOW(sh->menu_win)) &&
+        !gtk_window_has_toplevel_focus(GTK_WINDOW(sh->menu_win))) {
         hikmah_startmenu_hide(sh);
     }
     return G_SOURCE_REMOVE;
 }
 
-static gboolean on_sm_focus_out(GtkWidget *w, GdkEventFocus *ev, gpointer data) {
-    (void)w; (void)ev;
+static void on_sm_notify_is_active(GObject *obj, GParamSpec *pspec, gpointer data) {
+    (void)obj; (void)pspec;
     HikmahShell *sh = (HikmahShell *)data;
-    if (sh->sm_ctx_open) return FALSE;
-    if (sh->sm_focus_hide_timer) g_source_remove(sh->sm_focus_hide_timer);
-    /* Wait 80ms and verify top-level window actually lost focus (immune to internal entry clicks!) */
-    sh->sm_focus_hide_timer = g_timeout_add(80, sm_focus_hide_cb, sh);
-    return FALSE;
+    if (sh->sm_ctx_open || !gtk_widget_get_visible(sh->menu_win)) return;
+    if (!gtk_window_is_active(GTK_WINDOW(sh->menu_win))) {
+        if (sh->sm_focus_hide_timer) g_source_remove(sh->sm_focus_hide_timer);
+        sh->sm_focus_hide_timer = g_timeout_add(110, sm_check_inactive_cb, sh);
+    } else if (sh->sm_focus_hide_timer) {
+        g_source_remove(sh->sm_focus_hide_timer);
+        sh->sm_focus_hide_timer = 0;
+    }
 }
 
 /* ==================== RIGHT PANE: USER, PLACES, SYSTEM & POWER ==================== */
@@ -855,6 +999,10 @@ static void on_sm_power_arrow(GtkWidget *btn, gpointer data) {
     gtk_menu_popup_at_widget(GTK_MENU(menu), btn, GDK_GRAVITY_NORTH_WEST, GDK_GRAVITY_SOUTH_WEST, NULL);
 }
 
+static void register_right_item(HikmahShell *sh, GtkWidget *btn) {
+    if (sh->sm_right_count < 24) sh->sm_right_items[sh->sm_right_count++] = btn;
+}
+
 static GtkWidget *make_place_btn(HikmahShell *sh, const char *label, const char *path, const char *cmd) {
     GtkWidget *btn = gtk_button_new();
     gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
@@ -866,19 +1014,19 @@ static GtkWidget *make_place_btn(HikmahShell *sh, const char *label, const char 
     if (path) g_object_set_data_full(G_OBJECT(btn), "place-path", g_strdup(path), g_free);
     if (cmd)  g_object_set_data_full(G_OBJECT(btn), "place-cmd",  g_strdup(cmd),  g_free);
     g_signal_connect(btn, "clicked", G_CALLBACK(on_sm_place_clicked), sh);
+    register_right_item(sh, btn);
     return btn;
 }
 
 void hikmah_startmenu_init(HikmahShell *sh) {
     load_sm_pins(sh);
     load_recents(sh);
+    sh->sm_right_count = 0;
 
     sh->menu_win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(sh->menu_win, "hikmah-start-menu");
-    gtk_widget_set_can_focus(sh->menu_win, TRUE);
     gtk_window_set_decorated(GTK_WINDOW(sh->menu_win), FALSE);
-    /* UTILITY hint gives full keyboard focus on xfwm4 (unlike POPUP_MENU which bounces focus!) */
-    gtk_window_set_type_hint(GTK_WINDOW(sh->menu_win), GDK_WINDOW_TYPE_HINT_UTILITY);
+    gtk_window_set_type_hint(GTK_WINDOW(sh->menu_win), GDK_WINDOW_TYPE_HINT_NORMAL);
     gtk_window_set_gravity(GTK_WINDOW(sh->menu_win), GDK_GRAVITY_NORTH_WEST);
     gtk_window_set_skip_taskbar_hint(GTK_WINDOW(sh->menu_win), TRUE);
     gtk_window_set_skip_pager_hint(GTK_WINDOW(sh->menu_win), TRUE);
@@ -886,9 +1034,9 @@ void hikmah_startmenu_init(HikmahShell *sh) {
     gtk_window_set_resizable(GTK_WINDOW(sh->menu_win), FALSE);
     gtk_window_stick(GTK_WINDOW(sh->menu_win));
 
-    g_signal_connect(sh->menu_win, "focus-out-event", G_CALLBACK(on_sm_focus_out), sh);
-    g_signal_connect(sh->menu_win, "key-press-event", G_CALLBACK(on_sm_key_press), sh);
-    g_signal_connect(sh->menu_win, "size-allocate",   G_CALLBACK(on_sm_size_allocate), sh);
+    g_signal_connect(sh->menu_win, "notify::is-active", G_CALLBACK(on_sm_notify_is_active), sh);
+    g_signal_connect(sh->menu_win, "key-press-event",   G_CALLBACK(on_sm_key_press), sh);
+    g_signal_connect(sh->menu_win, "size-allocate",     G_CALLBACK(on_sm_size_allocate), sh);
 
     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(outer), 7);
@@ -957,6 +1105,7 @@ void hikmah_startmenu_init(HikmahShell *sh) {
     gtk_box_pack_start(GTK_BOX(ucard), ucol, TRUE, TRUE, 0);
     gtk_container_add(GTK_CONTAINER(ubtn), ucard);
     g_signal_connect(ubtn, "clicked", G_CALLBACK(on_sm_user_clicked), sh);
+    register_right_item(sh, ubtn);
     gtk_box_pack_start(GTK_BOX(right), ubtn, FALSE, FALSE, 1);
 
     GtkWidget *sep0 = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
@@ -991,6 +1140,7 @@ void hikmah_startmenu_init(HikmahShell *sh) {
     gtk_label_set_xalign(GTK_LABEL(set_lbl), 0.0f);
     gtk_container_add(GTK_CONTAINER(set_btn), set_lbl);
     g_signal_connect(set_btn, "clicked", G_CALLBACK(on_sm_settings_clicked), sh);
+    register_right_item(sh, set_btn);
     gtk_box_pack_start(GTK_BOX(right), set_btn, FALSE, FALSE, 0);
 
     gtk_box_pack_start(GTK_BOX(right), make_place_btn(sh, "Devices & Printers", NULL, "xfdesktop-settings"), FALSE, FALSE, 0);
@@ -1001,19 +1151,19 @@ void hikmah_startmenu_init(HikmahShell *sh) {
     gtk_box_pack_start(GTK_BOX(right), spacer, TRUE, TRUE, 0);
 
     GtkWidget *sd_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    GtkWidget *sd_main = gtk_button_new_with_label("Shut down");
-    GtkWidget *sd_arr  = gtk_button_new_with_label("▸");
-    gtk_widget_set_can_focus(sd_main, FALSE);
-    gtk_widget_set_can_focus(sd_arr, FALSE);
-    gtk_widget_set_hexpand(sd_main, TRUE);
-    gtk_widget_set_size_request(sd_arr, 26, 28);
-    gtk_style_context_add_class(gtk_widget_get_style_context(sd_main), "sd-main");
-    gtk_style_context_add_class(gtk_widget_get_style_context(sd_arr),  "sd-arrow");
-    g_object_set_data(G_OBJECT(sd_main), "pwr-act", (gpointer)"poweroff");
-    g_signal_connect(sd_main, "clicked", G_CALLBACK(on_sm_power_action), sh);
-    g_signal_connect(sd_arr,  "clicked", G_CALLBACK(on_sm_power_arrow),  sh);
-    gtk_box_pack_start(GTK_BOX(sd_box), sd_main, TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(sd_box), sd_arr,  FALSE, FALSE, 0);
+    sh->sm_sd_main_btn = gtk_button_new_with_label("Shut down");
+    sh->sm_sd_arr_btn  = gtk_button_new_with_label("▸");
+    gtk_widget_set_can_focus(sh->sm_sd_main_btn, FALSE);
+    gtk_widget_set_can_focus(sh->sm_sd_arr_btn,  FALSE);
+    gtk_widget_set_hexpand(sh->sm_sd_main_btn, TRUE);
+    gtk_widget_set_size_request(sh->sm_sd_arr_btn, 26, 28);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->sm_sd_main_btn), "sd-main");
+    gtk_style_context_add_class(gtk_widget_get_style_context(sh->sm_sd_arr_btn),  "sd-arrow");
+    g_object_set_data(G_OBJECT(sh->sm_sd_main_btn), "pwr-act", (gpointer)"poweroff");
+    g_signal_connect(sh->sm_sd_main_btn, "clicked", G_CALLBACK(on_sm_power_action), sh);
+    g_signal_connect(sh->sm_sd_arr_btn,  "clicked", G_CALLBACK(on_sm_power_arrow),  sh);
+    gtk_box_pack_start(GTK_BOX(sd_box), sh->sm_sd_main_btn, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(sd_box), sh->sm_sd_arr_btn,  FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(right), sd_box, FALSE, FALSE, 0);
 }
 
@@ -1030,6 +1180,11 @@ void hikmah_startmenu_toggle(HikmahShell *sh) {
     load_recents(sh);
 
     sh->sm_view = SM_VIEW_DEFAULT;
+    sh->sm_kb_zone = KB_ZONE_SEARCH;
+    sh->sm_sel_idx = -1;
+    sh->sm_right_idx = 0;
+    sh->sm_opened_us = g_get_monotonic_time();
+
     gtk_entry_set_text(GTK_ENTRY(sh->sm_search_entry), "");
     render_sm_view(sh);
 
@@ -1044,10 +1199,7 @@ void hikmah_startmenu_toggle(HikmahShell *sh) {
     gtk_window_resize(GTK_WINDOW(sh->menu_win), mw, mh);
     place_start_menu_flush(sh, mh);
     gtk_widget_show_all(sh->menu_win);
+    force_x11_focus_menu(sh);
     g_idle_add(sm_post_show_place_idle, sh);
-    gtk_window_present_with_time(GTK_WINDOW(sh->menu_win), gtk_get_current_event_time());
-
-    /* Focus menu_win cleanly (placeholder stays visible; arrows & typing work immediately!) */
-    gtk_widget_grab_focus(sh->menu_win);
     gtk_style_context_add_class(gtk_widget_get_style_context(sh->start_btn), "active");
 }
