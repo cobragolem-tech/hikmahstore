@@ -108,6 +108,7 @@ typedef struct {
 
     /* Persistent settings (~/.config/hikmah/taskbar.conf) */
     bool dark_theme;
+    char accent_color[16];
     bool use_custom_color;
     char custom_color[16];
     bool locked;

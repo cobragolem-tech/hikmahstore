@@ -93,6 +93,7 @@ static void str_tolower_copy(char *dst, size_t n, const char *src) {
 
 static void load_config(HikmahShell *sh) {
     sh->dark_theme = true;
+    snprintf(sh->accent_color, sizeof(sh->accent_color), "#3b82f6");
     sh->use_custom_color = false;
     snprintf(sh->custom_color, sizeof(sh->custom_color), "#161b22");
     sh->locked = false;
@@ -115,6 +116,8 @@ static void load_config(HikmahShell *sh) {
         line[strcspn(line, "\r\n")] = 0;
         if (strncmp(line, "THEME=", 6) == 0) {
             sh->dark_theme = (strcasecmp(line + 6, "light") != 0);
+        } else if (strncmp(line, "ACCENT_COLOR=", 13) == 0 && line[13] == '#') {
+            snprintf(sh->accent_color, sizeof(sh->accent_color), "%.15s", line + 13);
         } else if (strncmp(line, "USE_CUSTOM_COLOR=", 17) == 0) {
             sh->use_custom_color = (atoi(line + 17) != 0);
         } else if (strncmp(line, "CUSTOM_COLOR=", 13) == 0 && line[13] == '#') {
@@ -151,6 +154,7 @@ void hikmah_save_config(HikmahShell *sh) {
     FILE *f = fopen(path, "w");
     if (!f) return;
     fprintf(f, "THEME=%s\n", sh->dark_theme ? "dark" : "light");
+    fprintf(f, "ACCENT_COLOR=%s\n", sh->accent_color[0] ? sh->accent_color : "#3b82f6");
     fprintf(f, "USE_CUSTOM_COLOR=%d\n", sh->use_custom_color ? 1 : 0);
     fprintf(f, "CUSTOM_COLOR=%s\n", sh->custom_color);
     fprintf(f, "LOCKED=%d\n", sh->locked ? 1 : 0);
@@ -363,7 +367,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
     const char *item_hov = dk ? "#263140" : "#d6e4f5";
     const char *btn_bg   = dk ? "#232c39" : "#ffffff";
     const char *btn_hov  = dk ? "#2d394a" : "#e2ecf7";
-    const char *accent   = dk ? "#3b82f6" : "#1d6fd8";
+    const char *accent   = (sh->accent_color[0] == '#') ? sh->accent_color : (dk ? "#3b82f6" : "#1d6fd8");
 
     const char *shell_bg     = sh->use_custom_color ? sh->custom_color : (dk ? "#161b22" : "#e4ebf4");
     const char *shell_fg     = dk ? "#e6edf3" : "#141b24";
@@ -762,7 +766,8 @@ static void scan_desktop_dir(HikmahShell *sh, const char *dir_path) {
         if (!nodisplay && !hidden && strcmp(type, "Application") == 0 &&
             a.name[0] && a.exec[0] && !app_exists(sh, a.id)) {
             clean_exec_codes(a.exec);
-            a.is_settings = (strstr(a.category, "Settings") != NULL ||
+            a.is_settings = (strcasecmp(a.id, "hikmah-settings") != 0) && (
+                             strstr(a.category, "Settings") != NULL ||
                              strstr(a.category, "DesktopSettings") != NULL ||
                              strstr(a.id, "xfce") != NULL ||
                              strstr(a.id, "xfwm4") != NULL ||
