@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-12T09:50:46Z",
+  "updated_utc": "2026-12-12T10:08:55Z",
   "apps": [
     {
       "id": "hikmah-taskbar",
@@ -13,8 +13,8 @@
       "description": "Hikmah Shell v2.7.0: Metro Taskbar, Start Menu, Control Center & Android 4-Card Notification Toasts",
       "package": "pool/hikmah-taskbar_2.7.0_amd64.hik",
       "icon": "apps/hikmah-taskbar/icon.png",
-      "size_bytes": 66696,
-      "sha256": "a428cf2917e0872f3e660da272ce1dd27bfb1508d05fc4989d1644b3e7c7ad47"
+      "size_bytes": 66796,
+      "sha256": "ab91adbd19d8ae05a6ce248ae9c98e2c3a8714e1b65747ccbc8c59307e189b05"
     },
     {
       "id": "markaz",

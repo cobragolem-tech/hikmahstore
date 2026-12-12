@@ -573,7 +573,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         ".tray-empty { font-size: 11.5px; color: %s; padding: 8px 12px; }\n"
         /* Android-Style Compact Bottom-Right Notification Toasts (Max 4) */
         "#hikmah-toast-win { background-color: transparent; border: none; padding: 0; }\n"
-        ".toast-card { background-color: %s; border: 1px solid %s; border-left: 3px solid %s; border-radius: 6px; padding: 6px 9px; margin: 0; }\n"
+        ".toast-card { background-color: %s; border: 1px solid %s; border-left: 3px solid %s; border-radius: 6px; color: %s; padding: 0; margin: 0; }\n"
         ".toast-card:hover { background-color: %s; border-color: %s; }\n"
         ".toast-app { font-size: 9.5px; font-weight: 700; color: %s; }\n"
         ".toast-time { font-size: 9px; color: %s; }\n"
@@ -671,7 +671,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         pane_bg, bdr_sub,
         shell_muted,
         /* android compact toasts */
-        pane_bg, bdr_str, accent,
+        pane_bg, bdr_str, accent, fg_main,
         item_hov, accent,
         accent, fg_sub,
         fg_main, fg_sub,
@@ -2413,15 +2413,19 @@ static void toast_rebuild_ui(HikmahShell *sh) {
         GtkWidget *ev = gtk_event_box_new();
         gtk_widget_add_events(ev, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
         gtk_style_context_add_class(gtk_widget_get_style_context(ev), "toast-card");
-        gtk_widget_set_size_request(ev, 286, -1);
+        gtk_widget_set_size_request(ev, 304, -1);
 
-        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gtk_widget_set_margin_start(row, 10);
+        gtk_widget_set_margin_end(row, 12);
+        gtk_widget_set_margin_top(row, 8);
+        gtk_widget_set_margin_bottom(row, 8);
         const char *ic_name = ti->app_icon[0] ? ti->app_icon : "preferences-system-notifications-symbolic";
         GtkWidget *ic = hikmah_make_icon(ic_name, 18);
         gtk_widget_set_valign(ic, GTK_ALIGN_CENTER);
 
-        GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
-        GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         GtkWidget *albl = gtk_label_new(ti->app_name[0] ? ti->app_name : "Notification");
         gtk_label_set_xalign(GTK_LABEL(albl), 0.0f);
         gtk_label_set_ellipsize(GTK_LABEL(albl), PANGO_ELLIPSIZE_END);
@@ -2464,9 +2468,9 @@ static void toast_rebuild_ui(HikmahShell *sh) {
 
     sh->toast_last_w = 0;
     sh->toast_last_h = 0;
-    gtk_window_resize(GTK_WINDOW(sh->toast_win), 286, 1);
+    gtk_window_resize(GTK_WINDOW(sh->toast_win), 304, 1);
     gtk_widget_show_all(sh->toast_win);
-    int aw = 286, ah = 60;
+    int aw = 304, ah = 64;
     gtk_window_get_size(GTK_WINDOW(sh->toast_win), &aw, &ah);
     toast_place_flush(sh, aw, ah);
     g_idle_add(toast_post_show_idle, sh);
