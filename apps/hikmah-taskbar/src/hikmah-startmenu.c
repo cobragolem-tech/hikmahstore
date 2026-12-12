@@ -966,8 +966,7 @@ static void on_sm_user_clicked(GtkWidget *b, gpointer data) {
     (void)b;
     HikmahShell *sh = (HikmahShell *)data;
     hikmah_startmenu_hide(sh);
-    if (access("/usr/bin/hikmah-settings", X_OK) == 0) hikmah_spawn_detached("/usr/bin/hikmah-settings accounts");
-    else hikmah_open_user_profile(sh);
+    hikmah_open_user_profile(sh);
 }
 
 static void on_sm_place_clicked(GtkWidget *btn, gpointer data) {
@@ -983,8 +982,7 @@ static void on_sm_settings_clicked(GtkWidget *btn, gpointer data) {
     (void)btn;
     HikmahShell *sh = (HikmahShell *)data;
     hikmah_startmenu_hide(sh);
-    if (access("/usr/bin/hikmah-settings", X_OK) == 0) hikmah_spawn_detached("/usr/bin/hikmah-settings");
-    else hikmah_open_taskbar_settings(sh);
+    hikmah_open_taskbar_settings(sh);
 }
 
 static void on_sm_power_action(GtkWidget *w, gpointer data) {
