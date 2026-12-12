@@ -1,0 +1,12 @@
+{
+  "id": "hikmah-settings",
+  "name": "Settings",
+  "version": "1.0.0",
+  "category": "System",
+  "arch": "amd64",
+  "description": "Responsive Android-style System Settings with Native Embedded XFCE Modules and ZIP Icon/Cursor Manager",
+  "package": "pool/hikmah-settings_1.0.0_amd64.hik",
+  "icon": "",
+  "size_bytes": 32028,
+  "sha256": "eb0fab9600ec003da967c5f778a9848a47da894a8507231e26770960baf2102a"
+}
