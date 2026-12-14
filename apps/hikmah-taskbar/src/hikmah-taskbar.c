@@ -278,20 +278,13 @@ GtkWidget *hikmah_make_icon(const char *icon_name, int px) {
     return img;
 }
 
-/* ==================== GLOBAL SUPER (WINDOWS) KEY GRAB ==================== */
+/* ==================== X11 ROOT EVENT FILTER (TRAY ONLY — NO SUPER HIJACK!) ==================== */
 static GdkFilterReturn on_x11_root_event(GdkXEvent *xevent, GdkEvent *event, gpointer data) {
     (void)event;
     HikmahShell *sh = (HikmahShell *)data;
     XEvent *xev = (XEvent *)xevent;
-    if (xev->type == KeyPress) {
-        unsigned int kc = xev->xkey.keycode;
-        if ((sh->super_l_kc && kc == sh->super_l_kc) ||
-            (sh->super_r_kc && kc == sh->super_r_kc)) {
-            hikmah_startmenu_toggle(sh);
-            return GDK_FILTER_REMOVE;
-        }
-    } else if (xev->type == ClientMessage && sh->atom_tray_opcode &&
-               xev->xclient.message_type == sh->atom_tray_opcode) {
+    if (xev->type == ClientMessage && sh->atom_tray_opcode &&
+        xev->xclient.message_type == sh->atom_tray_opcode) {
         if (xev->xclient.data.l[1] == 0) {
             Window icon_win = (Window)xev->xclient.data.l[2];
             if (icon_win != 0) {
@@ -304,23 +297,8 @@ static GdkFilterReturn on_x11_root_event(GdkXEvent *xevent, GdkEvent *event, gpo
 }
 
 static void setup_global_super_key(HikmahShell *sh) {
-    GdkDisplay *gdpy = gdk_display_get_default();
-    Display *xdpy = gdpy ? gdk_x11_display_get_xdisplay(gdpy) : NULL;
-    if (!xdpy) return;
-
-    Window root = DefaultRootWindow(xdpy);
-    sh->super_l_kc = XKeysymToKeycode(xdpy, XK_Super_L);
-    sh->super_r_kc = XKeysymToKeycode(xdpy, XK_Super_R);
-
-    unsigned int mods[4] = { 0, LockMask, Mod2Mask, LockMask | Mod2Mask };
-    gdk_x11_display_error_trap_push(gdpy);
-    for (int i = 0; i < 4; i++) {
-        if (sh->super_l_kc) XGrabKey(xdpy, (int)sh->super_l_kc, mods[i], root, False, GrabModeAsync, GrabModeAsync);
-        if (sh->super_r_kc) XGrabKey(xdpy, (int)sh->super_r_kc, mods[i], root, False, GrabModeAsync, GrabModeAsync);
-    }
-    XSync(xdpy, False);
-    gdk_x11_display_error_trap_pop_ignored(gdpy);
-
+    /* Super key is intentionally NOT grabbed here so Super+Shift+S / Super+E / Super+Arrows
+       work 100% natively via XFCE Keyboard Shortcuts -> /usr/bin/hikmah-start! */
     gdk_window_add_filter(NULL, on_x11_root_event, sh);
 }
 
@@ -3432,10 +3410,16 @@ static void xtray_relayout(HikmahShell *sh) {
     gtk_widget_show(sh->tray_scroll);
     gtk_widget_show(sh->tray_grid);
 
-    /* Reflow existing persistent cells in-place (NEVER destroys/recreates GtkSockets!) */
+    /* Reflow existing persistent cells in-place (NEVER destroys/recreates GtkSockets!)
+       STRICT 5x5 rule: ZERO scrollbar for 1..25 apps; scrollbar activates ONLY at 26+ apps! */
+    bool need_scroll = (cnt > 25);
     int cols = (cnt < 5) ? cnt : 5;
     int rows = (cnt + cols - 1) / cols;
-    int vis_rows = (rows > 4) ? 4 : rows;
+    int vis_rows = (rows > 5) ? 5 : rows;
+
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sh->tray_scroll),
+                                   GTK_POLICY_NEVER,
+                                   need_scroll ? GTK_POLICY_AUTOMATIC : GTK_POLICY_NEVER);
 
     for (int i = 0; i < cnt; i++) {
         if (sh->xtray_cells[i]) {
@@ -3445,12 +3429,12 @@ static void xtray_relayout(HikmahShell *sh) {
         }
     }
 
-    int cell_px = 38, gap = 4, pad = 14;
-    int scroll_extra = (rows > 4) ? 10 : 0;
+    int cell_px = 42, gap = 4, pad = 16;
+    int scroll_extra = need_scroll ? 10 : 0;
     int gw = cols * cell_px + (cols - 1) * gap + pad + scroll_extra;
     int gh = vis_rows * cell_px + (vis_rows - 1) * gap + pad;
 
-    gtk_widget_set_size_request(sh->tray_scroll, gw - 12, gh - 12);
+    gtk_widget_set_size_request(sh->tray_scroll, gw - 14, gh - 14);
     gtk_widget_set_size_request(sh->tray_popup_win, gw, gh);
     gtk_window_resize(GTK_WINDOW(sh->tray_popup_win), gw, gh);
     if (gtk_widget_get_visible(sh->tray_popup_win)) place_tray_popup_flush(sh, gw, gh);
@@ -3588,7 +3572,7 @@ static void build_tray_popup(HikmahShell *sh) {
     gtk_box_pack_start(GTK_BOX(box), sh->tray_empty_lbl, TRUE, TRUE, 0);
 
     sh->tray_scroll = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sh->tray_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sh->tray_scroll), GTK_POLICY_NEVER, GTK_POLICY_NEVER);
     sh->tray_grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(sh->tray_grid), 4);
     gtk_grid_set_column_spacing(GTK_GRID(sh->tray_grid), 4);

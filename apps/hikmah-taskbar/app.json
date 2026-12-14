@@ -1,12 +1,12 @@
 {
   "id": "hikmah-taskbar",
   "name": "Hikmah Taskbar",
-  "version": "2.8.5",
+  "version": "2.8.6",
   "category": "System",
   "arch": "amd64",
   "description": "Hikmah Taskbar v2.8.2 with Global Accent Color, Settings Launcher & Tight Clock Badge",
-  "package": "pool/hikmah-taskbar_2.8.5_amd64.hik",
+  "package": "pool/hikmah-taskbar_2.8.6_amd64.hik",
   "icon": "apps/hikmah-taskbar/icon.png",
-  "size_bytes": 104344,
-  "sha256": "cb12702b1c595eaac551c6e6f451838961b64d7a57a2c7e6b0487126f88dc115"
+  "size_bytes": 103856,
+  "sha256": "57e619bf5f116ebf655c7af8a4e368a37bd5de780b8c61bfb0f27b733e5e5e25"
 }

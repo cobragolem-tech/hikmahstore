@@ -812,11 +812,6 @@ static gboolean on_sm_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
     (void)w;
     HikmahShell *sh = (HikmahShell *)data;
 
-    if (ev->keyval == GDK_KEY_Super_L || ev->keyval == GDK_KEY_Super_R) {
-        hikmah_startmenu_hide(sh);
-        return TRUE;
-    }
-
     if (ev->keyval == GDK_KEY_Escape) {
         const char *q = gtk_entry_get_text(GTK_ENTRY(sh->sm_search_entry));
         if ((q && q[0]) || sh->sm_view != SM_VIEW_DEFAULT) {
