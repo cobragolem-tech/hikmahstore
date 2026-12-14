@@ -16,7 +16,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HN_VER            "2.0.1"
+#define HN_VER            "2.0.2"
 #define HN_DEFAULT_ACCENT "#0078d7"
 #define MAX_UNDO          100
 
@@ -167,14 +167,14 @@ static void apply_css(NotesApp *app) {
         "#notes-win menubar { background-color: %s; color: %s; border-bottom: 1px solid %s; padding: 0; min-height: 24px; }\n"
         "#notes-win menubar > menuitem { padding: 3px 8px; color: %s; font-size: 12.5px; }\n"
         "#notes-win menubar > menuitem:hover { background-color: %s; color: #ffffff; }\n"
-        "menu { background-color: %s; color: %s; border: 1px solid %s; padding: 2px 0; }\n"
+        "menu { background-color: %s; color: %s; border: 1px solid %s; border-radius: 6px; padding: 4px 0; }\n"
         "menu menuitem { min-height: 0; padding: 3px 8px 3px 2px; margin: 0; color: %s; font-size: 12.5px; }\n"
         "menu menuitem > box { spacing: 4px; margin: 0; padding: 0; }\n"
-        "menu menuitem check, menu menuitem radio { min-width: 12px; min-height: 12px; margin: 0 4px 0 0; padding: 0; }\n"
+        "menu menuitem check, menu menuitem radio { margin-left: -4px; margin-right: 6px; min-width: 14px; min-height: 14px; }\n"
         "menu menuitem:not(:has(check)):not(:has(radio)) > box { margin-left: 16px; }\n"
         "menu menuitem:hover { background-color: %s; color: #ffffff; }\n"
         "menu menuitem:disabled { opacity: 0.45; }\n"
-        "menu separator { background-color: %s; min-height: 1px; margin: 3px 8px; }\n"
+        "menu separator { background-color: %s; min-height: 1px; margin: 4px 0; }\n"
         "#notes-editor, #notes-editor text { background-color: %s; color: %s; caret-color: %s; font-family: %s; font-size: %dpt; }\n"
         "#notes-editor text selection { background-color: %s; color: #ffffff; }\n"
         ".notes-status { background-color: %s; border-top: 1px solid %s; padding: 2px 10px; min-height: 22px; }\n"
