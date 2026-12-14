@@ -2,8 +2,20 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-14T07:39:27Z",
+  "updated_utc": "2026-12-14T08:51:01Z",
   "apps": [
+    {
+      "id": "hikmah-calculator",
+      "name": "Calculator",
+      "version": "1.0.0",
+      "category": "Utilities",
+      "arch": "amd64",
+      "description": "Hikmah OS Samsung One UI Calculator with Live Accent Sync, History, Scientific Mode & Unit Converter",
+      "package": "pool/hikmah-calculator_1.0.0_amd64.hik",
+      "icon": "",
+      "size_bytes": 23508,
+      "sha256": "5ae9cf61f8858fa58d46d357dc3cec9a8e3b59c848254fc3016bf63d2a0ca1a7"
+    },
     {
       "id": "hikmah-settings",
       "name": "Settings",
