@@ -1,12 +1,12 @@
 {
   "id": "hikmah-settings",
   "name": "Settings",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "category": "System",
   "arch": "amd64",
   "description": "Responsive Android-style System Settings with Whole-System Theme, Accent Color, App Manager & XFCE Modules",
-  "package": "pool/hikmah-settings_1.1.0_amd64.hik",
+  "package": "pool/hikmah-settings_1.1.1_amd64.hik",
   "icon": "",
-  "size_bytes": 39408,
-  "sha256": "f6098f0135ed79f0b464b0e22351e5ad70c623c3691d1c0ef38ff6a6692b517f"
+  "size_bytes": 39632,
+  "sha256": "53ae30c9243c31fa7e443370ce1569f8b2506aa7544ebd1f4023bcec872afb5e"
 }

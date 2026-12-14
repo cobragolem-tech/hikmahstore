@@ -382,7 +382,11 @@ void hs_apply_app_css(HikmahSettings *hs) {
         ".hs-pack-list row:selected { background-color: %s; color: #ffffff; }\n"
         ".hs-pack-list row:selected label { color: #ffffff; }\n"
         ".hs-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 10px; background-color: %s; color: #ffffff; }\n"
-        ".hs-err-lbl { font-size: 11.5px; font-weight: 600; color: #ef4444; }\n",
+        ".hs-err-lbl { font-size: 11.5px; font-weight: 600; color: #ef4444; }\n"
+        "#hikmah-settings-win scrollbar { background-color: transparent; border: none; min-width: 7px; min-height: 7px; -GtkScrollbar-has-backward-stepper: 0; -GtkScrollbar-has-forward-stepper: 0; }\n"
+        "#hikmah-settings-win scrollbar trough { background-color: transparent; border: none; min-width: 7px; }\n"
+        "#hikmah-settings-win scrollbar slider { background-color: %s; border: none; border-radius: 4px; min-width: 5px; min-height: 28px; margin: 1px; }\n"
+        "#hikmah-settings-win scrollbar slider:hover, #hikmah-settings-win scrollbar slider:active { background-color: %s; }\n",
         win_bg, fg,
         side_bg, bdr,
         btn_bg, bdr, fg, btn_hov,
@@ -399,7 +403,8 @@ void hs_apply_app_css(HikmahSettings *hs) {
         accent, accent,
         btn_bg, bdr, fg,
         accent, accent,
-        inp_bg, bdr, accent, accent
+        inp_bg, bdr, accent, accent,
+        dk ? "rgba(255, 255, 255, 0.24)" : "rgba(20, 30, 45, 0.26)", accent
     );
 
     if (!hs->css_provider) {
