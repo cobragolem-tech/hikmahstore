@@ -19,7 +19,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define HC_VER            "1.1.0"
+#define HC_VER            "1.1.1"
 #define MAX_EXPR_LEN      1024
 #define MAX_HIST_ITEMS    60
 #define DEFAULT_ACCENT    "#3b82f6"
@@ -702,37 +702,50 @@ static void hc_apply_window_mode(HikmahCalc *hc) {
         }
     }
 
+    gtk_window_unmaximize(GTK_WINDOW(hc->win));
+    gtk_window_set_resizable(GTK_WINDOW(hc->win), FALSE);
+
     if (hc->sci_mode) {
+        int sw = (wa_w - 32 < 700) ? (wa_w - 32) : 700;
+        int sh = (wa_h - 48 < 480) ? (wa_h - 48) : 480;
+        if (sw < 600) sw = 600;
+        if (sh < 410) sh = 410;
+
+        int kh_w  = sw - 28;
+        if (kh_w > 662) kh_w = 662;
+        int sci_w = ((kh_w - 10) * 3) / 7;
+        int std_w = (kh_w - 10) - sci_w;
+
         if (hc->sci_grid) {
             gtk_widget_set_no_show_all(hc->sci_grid, FALSE);
             gtk_widget_show_all(hc->sci_grid);
-            gtk_widget_set_size_request(hc->sci_grid, 278, -1);
+            gtk_widget_set_size_request(hc->sci_grid, sci_w, -1);
         }
         if (hc->std_grid) {
-            gtk_widget_set_size_request(hc->std_grid, 374, -1);
+            gtk_widget_set_size_request(hc->std_grid, std_w, -1);
         }
         if (hc->keypad_holder) {
             gtk_widget_set_halign(hc->keypad_holder, GTK_ALIGN_CENTER);
-            gtk_widget_set_valign(hc->keypad_holder, GTK_ALIGN_CENTER);
-            gtk_widget_set_size_request(hc->keypad_holder, 662, 286);
+            gtk_widget_set_valign(hc->keypad_holder, GTK_ALIGN_FILL);
+            gtk_widget_set_size_request(hc->keypad_holder, kh_w, -1);
         }
-
-        int sw = (wa_w - 32 < 700) ? (wa_w - 32) : 700;
-        int sh = (wa_h - 48 < 480) ? (wa_h - 48) : 480;
-        if (sw < 620) sw = 620;
-        if (sh < 420) sh = 420;
 
         GdkGeometry geom;
         memset(&geom, 0, sizeof(geom));
-        geom.min_width  = 620;
-        geom.min_height = 420;
-        geom.max_width  = 32767;
-        geom.max_height = 32767;
+        geom.min_width  = sw;
+        geom.min_height = sh;
+        geom.max_width  = sw;
+        geom.max_height = sh;
         gtk_window_set_geometry_hints(GTK_WINDOW(hc->win), NULL, &geom,
                                       GDK_HINT_MIN_SIZE | GDK_HINT_MAX_SIZE);
+        gtk_widget_set_size_request(hc->win, sw, sh);
         gtk_window_resize(GTK_WINDOW(hc->win), sw, sh);
     } else {
-        gtk_window_unmaximize(GTK_WINDOW(hc->win));
+        int pw = (wa_w - 24 < 356) ? (wa_w - 24) : 356;
+        int ph = (wa_h - 44 < 580) ? (wa_h - 44) : 580;
+        if (pw < 290) pw = 290;
+        if (ph < 460) ph = 460;
+
         if (hc->sci_grid) {
             gtk_widget_set_no_show_all(hc->sci_grid, TRUE);
             gtk_widget_hide(hc->sci_grid);
@@ -747,19 +760,15 @@ static void hc_apply_window_mode(HikmahCalc *hc) {
             gtk_widget_set_size_request(hc->keypad_holder, -1, -1);
         }
 
-        int pw = (wa_w - 24 < 356) ? (wa_w - 24) : 356;
-        int ph = (wa_h - 44 < 580) ? (wa_h - 44) : 580;
-        if (pw < 290) pw = 290;
-        if (ph < 460) ph = 460;
-
         GdkGeometry geom;
         memset(&geom, 0, sizeof(geom));
-        geom.min_width  = 290;
-        geom.min_height = 460;
+        geom.min_width  = pw;
+        geom.min_height = ph;
         geom.max_width  = pw;
         geom.max_height = ph;
         gtk_window_set_geometry_hints(GTK_WINDOW(hc->win), NULL, &geom,
                                       GDK_HINT_MIN_SIZE | GDK_HINT_MAX_SIZE);
+        gtk_widget_set_size_request(hc->win, pw, ph);
         gtk_window_resize(GTK_WINDOW(hc->win), pw, ph);
     }
     hc_apply_css(hc);
@@ -907,6 +916,7 @@ static void on_conv_back_clicked(GtkWidget *b, gpointer data) {
 static gboolean on_win_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
     (void)w;
     HikmahCalc *hc = (HikmahCalc *)data;
+    if (ev->keyval == GDK_KEY_F11) return TRUE;
     if (ev->state & GDK_CONTROL_MASK) return FALSE;
 
     const char *cur = gtk_stack_get_visible_child_name(GTK_STACK(hc->root_stack));

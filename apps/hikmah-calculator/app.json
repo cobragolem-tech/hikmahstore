@@ -1,12 +1,12 @@
 {
   "id": "hikmah-calculator",
   "name": "Calculator",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "category": "Utilities",
   "arch": "amd64",
-  "description": "Hikmah OS Samsung One UI Calculator v1.1 with Fixed Portrait, Centered Landscape Scientific & High-Contrast Unit Converter",
-  "package": "pool/hikmah-calculator_1.1.0_amd64.hik",
+  "description": "Hikmah OS Samsung One UI Calculator v1.1.1 (No-Maximize Portrait & Scientific, History & Unit Converter)",
+  "package": "pool/hikmah-calculator_1.1.1_amd64.hik",
   "icon": "",
-  "size_bytes": 24220,
-  "sha256": "d682d25c54bde42c2a7070559ce114af9a95db12120dc3af64001f5c83d556d0"
+  "size_bytes": 24356,
+  "sha256": "58025fffb9bef591a06ead2019910fb57fefa8cb6781813d72e6c78d346be11c"
 }
