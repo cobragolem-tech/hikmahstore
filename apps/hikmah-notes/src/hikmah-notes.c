@@ -908,44 +908,41 @@ static GtkWidget *add_mi(GtkWidget *menu, const char *lbl, GCallback cb, gpointe
 static GtkWidget *build_menubar(NotesApp *app) {
     GtkWidget *mb = gtk_menu_bar_new();
 
-    /* File */
     GtkWidget *m_file = gtk_menu_new();
     GtkWidget *i_file = gtk_menu_item_new_with_mnemonic("_File");
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(i_file), m_file);
-    add_mi(m_file, "_New\tCtrl+N",        G_CALLBACK(on_file_new),        app);
+    add_mi(m_file, "_New\tCtrl+N",              G_CALLBACK(on_file_new),        app);
     add_mi(m_file, "New _Window\tCtrl+Shift+N", G_CALLBACK(on_file_new_win), app);
-    add_mi(m_file, "_Open...\tCtrl+O",    G_CALLBACK(on_file_open),       app);
-    add_mi(m_file, "_Save\tCtrl+S",       G_CALLBACK(on_file_save),       app);
-    add_mi(m_file, "Save _As...",         G_CALLBACK(on_file_save_as),    app);
+    add_mi(m_file, "_Open...\tCtrl+O",          G_CALLBACK(on_file_open),       app);
+    add_mi(m_file, "_Save\tCtrl+S",             G_CALLBACK(on_file_save),       app);
+    add_mi(m_file, "Save _As...",               G_CALLBACK(on_file_save_as),    app);
     gtk_menu_shell_append(GTK_MENU_SHELL(m_file), gtk_separator_menu_item_new());
-    add_mi(m_file, "Page Set_up...",      G_CALLBACK(on_file_page_setup), app);
-    add_mi(m_file, "_Print...\tCtrl+P",   G_CALLBACK(on_file_print),      app);
+    add_mi(m_file, "Page Set_up...",            G_CALLBACK(on_file_page_setup), app);
+    add_mi(m_file, "_Print...\tCtrl+P",         G_CALLBACK(on_file_print),      app);
     gtk_menu_shell_append(GTK_MENU_SHELL(m_file), gtk_separator_menu_item_new());
-    add_mi(m_file, "E_xit",               G_CALLBACK(on_file_exit),       app);
+    add_mi(m_file, "E_xit",                     G_CALLBACK(on_file_exit),       app);
     gtk_menu_shell_append(GTK_MENU_SHELL(mb), i_file);
 
-    /* Edit */
     GtkWidget *m_edit = gtk_menu_new();
     GtkWidget *i_edit = gtk_menu_item_new_with_mnemonic("_Edit");
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(i_edit), m_edit);
-    app->mi_undo = add_mi(m_edit, "_Undo\tCtrl+Z",   G_CALLBACK(on_edit_undo),       app);
+    app->mi_undo = add_mi(m_edit, "_Undo\tCtrl+Z", G_CALLBACK(on_edit_undo), app);
     gtk_menu_shell_append(GTK_MENU_SHELL(m_edit), gtk_separator_menu_item_new());
-    app->mi_cut  = add_mi(m_edit, "Cu_t\tCtrl+X",    G_CALLBACK(on_edit_cut),        app);
-    app->mi_copy = add_mi(m_edit, "_Copy\tCtrl+C",   G_CALLBACK(on_edit_copy),       app);
-    add_mi(m_edit, "_Paste\tCtrl+V",                 G_CALLBACK(on_edit_paste),      app);
-    app->mi_del  = add_mi(m_edit, "_Delete\tDel",    G_CALLBACK(on_edit_delete),     app);
+    app->mi_cut  = add_mi(m_edit, "Cu_t\tCtrl+X",  G_CALLBACK(on_edit_cut),  app);
+    app->mi_copy = add_mi(m_edit, "_Copy\tCtrl+C", G_CALLBACK(on_edit_copy), app);
+    add_mi(m_edit, "_Paste\tCtrl+V",               G_CALLBACK(on_edit_paste),      app);
+    app->mi_del  = add_mi(m_edit, "_Delete\tDel",  G_CALLBACK(on_edit_delete),     app);
     gtk_menu_shell_append(GTK_MENU_SHELL(m_edit), gtk_separator_menu_item_new());
-    add_mi(m_edit, "Select _All\tCtrl+A",            G_CALLBACK(on_edit_select_all), app);
-    add_mi(m_edit, "Time/_Date\tF5",                 G_CALLBACK(on_edit_time_date),  app);
+    add_mi(m_edit, "Select _All\tCtrl+A",          G_CALLBACK(on_edit_select_all), app);
+    add_mi(m_edit, "Time/_Date\tF5",               G_CALLBACK(on_edit_time_date),  app);
     gtk_menu_shell_append(GTK_MENU_SHELL(m_edit), gtk_separator_menu_item_new());
     app->mi_wrap = gtk_check_menu_item_new_with_mnemonic("_Wrap long lines");
     gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->mi_wrap), app->word_wrap);
     g_signal_connect(app->mi_wrap, "toggled", G_CALLBACK(on_edit_wrap_toggled), app);
     gtk_menu_shell_append(GTK_MENU_SHELL(m_edit), app->mi_wrap);
-    add_mi(m_edit, "_Font...",                       G_CALLBACK(on_edit_font),       app);
+    add_mi(m_edit, "_Font...",                     G_CALLBACK(on_edit_font),       app);
     gtk_menu_shell_append(GTK_MENU_SHELL(mb), i_edit);
 
-    /* Search */
     GtkWidget *m_srch = gtk_menu_new();
     GtkWidget *i_srch = gtk_menu_item_new_with_mnemonic("_Search");
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(i_srch), m_srch);
@@ -955,13 +952,12 @@ static GtkWidget *build_menubar(NotesApp *app) {
     add_mi(m_srch, "_Go To...\tCtrl+G",   G_CALLBACK(on_search_goto),    app);
     gtk_menu_shell_append(GTK_MENU_SHELL(mb), i_srch);
 
-    /* View */
     GtkWidget *m_view = gtk_menu_new();
     GtkWidget *i_view = gtk_menu_item_new_with_mnemonic("_View");
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(i_view), m_view);
-    add_mi(m_view, "Zoom _In\tCtrl++",               G_CALLBACK(on_view_zoom_in),    app);
-    add_mi(m_view, "Zoom _Out\tCtrl+-",              G_CALLBACK(on_view_zoom_out),   app);
-    add_mi(m_view, "_Restore Default Zoom\tCtrl+0",  G_CALLBACK(on_view_zoom_reset), app);
+    add_mi(m_view, "Zoom _In\tCtrl++",              G_CALLBACK(on_view_zoom_in),    app);
+    add_mi(m_view, "Zoom _Out\tCtrl+-",             G_CALLBACK(on_view_zoom_out),   app);
+    add_mi(m_view, "_Restore Default Zoom\tCtrl+0", G_CALLBACK(on_view_zoom_reset), app);
     gtk_menu_shell_append(GTK_MENU_SHELL(m_view), gtk_separator_menu_item_new());
     app->mi_status = gtk_check_menu_item_new_with_mnemonic("_Status Bar");
     gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->mi_status), app->show_status);
@@ -977,12 +973,11 @@ static GtkWidget *build_menubar(NotesApp *app) {
     g_object_set_data(G_OBJECT(t_dk),  "th-mode", GINT_TO_POINTER(TH_DARK));
     gtk_menu_shell_append(GTK_MENU_SHELL(mb), i_view);
 
-    /* Help */
     GtkWidget *m_help = gtk_menu_new();
     GtkWidget *i_help = gtk_menu_item_new_with_mnemonic("_Help");
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(i_help), m_help);
-    add_mi(m_help, "_Contents\tF1",  G_CALLBACK(on_help_contents), app);
-    add_mi(m_help, "_About Notes",   G_CALLBACK(on_help_about),    app);
+    add_mi(m_help, "_Contents\tF1", G_CALLBACK(on_help_contents), app);
+    add_mi(m_help, "_About Notes",  G_CALLBACK(on_help_about),    app);
     gtk_menu_shell_append(GTK_MENU_SHELL(mb), i_help);
 
     return mb;
@@ -1007,7 +1002,7 @@ int main(int argc, char **argv) {
     app.win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(app.win, "notes-win");
     gtk_window_set_default_size(GTK_WINDOW(app.win), 780, 520);
-    gtk_widget_set_size_request(app.win, 260, 165); /* Tiny min size: menubar width + 4-5 lines height, full resizable! */
+    gtk_widget_set_size_request(app.win, 260, 165);
     gtk_window_set_icon_name(GTK_WINDOW(app.win), "accessories-text-editor");
     g_signal_connect(app.win, "delete-event",    G_CALLBACK(on_win_delete), &app);
     g_signal_connect(app.win, "destroy",         G_CALLBACK(gtk_main_quit), NULL);
@@ -1037,7 +1032,6 @@ int main(int argc, char **argv) {
     gtk_container_add(GTK_CONTAINER(sc), app.text_view);
     gtk_box_pack_start(GTK_BOX(vbox), sc, TRUE, TRUE, 0);
 
-    /* Classic Windows 10 Status Bar */
     app.statusbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.statusbar), "notes-status");
     app.st_pos  = gtk_label_new("Ln 1, Col 1   |   Lines: 1   |   Chars: 0");
