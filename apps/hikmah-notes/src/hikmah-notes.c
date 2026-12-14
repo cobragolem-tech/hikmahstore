@@ -16,7 +16,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HN_VER            "2.0.0"
+#define HN_VER            "2.0.1"
 #define HN_DEFAULT_ACCENT "#0078d7"
 #define MAX_UNDO          100
 
@@ -796,6 +796,7 @@ static void on_help_about(GtkMenuItem *mi, gpointer data) {
 static void on_populate_popup(GtkTextView *tv, GtkWidget *popup, gpointer data) {
     (void)tv;
     if (!GTK_IS_MENU(popup)) return;
+    gtk_menu_set_reserve_toggle_size(GTK_MENU(popup), FALSE);
     NotesApp *app = (NotesApp *)data;
 
     GList *ch = gtk_container_get_children(GTK_CONTAINER(popup));
@@ -899,7 +900,26 @@ static gboolean on_win_delete(GtkWidget *w, GdkEvent *ev, gpointer data) {
 
 /* ==================== MENU BAR BUILDER ==================== */
 static GtkWidget *add_mi(GtkWidget *menu, const char *lbl, GCallback cb, gpointer data) {
-    GtkWidget *mi = gtk_menu_item_new_with_mnemonic(lbl);
+    GtkWidget *mi;
+    const char *tab = strchr(lbl, '\t');
+    if (tab) {
+        mi = gtk_menu_item_new();
+        GtkWidget *hb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+        char left[128];
+        size_t n = (size_t)(tab - lbl);
+        if (n >= sizeof(left)) n = sizeof(left) - 1;
+        memcpy(left, lbl, n); left[n] = '\0';
+        GtkWidget *l1 = gtk_label_new_with_mnemonic(left);
+        gtk_label_set_xalign(GTK_LABEL(l1), 0.0f);
+        GtkWidget *l2 = gtk_label_new(tab + 1);
+        gtk_label_set_xalign(GTK_LABEL(l2), 1.0f);
+        gtk_style_context_add_class(gtk_widget_get_style_context(l2), "notes-accel");
+        gtk_box_pack_start(GTK_BOX(hb), l1, TRUE, TRUE, 0);
+        gtk_box_pack_end(GTK_BOX(hb), l2, FALSE, FALSE, 0);
+        gtk_container_add(GTK_CONTAINER(mi), hb);
+    } else {
+        mi = gtk_menu_item_new_with_mnemonic(lbl);
+    }
     if (cb) g_signal_connect(mi, "activate", cb, data);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
     return mi;
@@ -909,6 +929,7 @@ static GtkWidget *build_menubar(NotesApp *app) {
     GtkWidget *mb = gtk_menu_bar_new();
 
     GtkWidget *m_file = gtk_menu_new();
+    gtk_menu_set_reserve_toggle_size(GTK_MENU(m_file), FALSE);
     GtkWidget *i_file = gtk_menu_item_new_with_mnemonic("_File");
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(i_file), m_file);
     add_mi(m_file, "_New\tCtrl+N",              G_CALLBACK(on_file_new),        app);
@@ -944,6 +965,7 @@ static GtkWidget *build_menubar(NotesApp *app) {
     gtk_menu_shell_append(GTK_MENU_SHELL(mb), i_edit);
 
     GtkWidget *m_srch = gtk_menu_new();
+    gtk_menu_set_reserve_toggle_size(GTK_MENU(m_srch), FALSE);
     GtkWidget *i_srch = gtk_menu_item_new_with_mnemonic("_Search");
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(i_srch), m_srch);
     add_mi(m_srch, "_Search...\tCtrl+F",  G_CALLBACK(on_search_find),    app);
@@ -974,6 +996,7 @@ static GtkWidget *build_menubar(NotesApp *app) {
     gtk_menu_shell_append(GTK_MENU_SHELL(mb), i_view);
 
     GtkWidget *m_help = gtk_menu_new();
+    gtk_menu_set_reserve_toggle_size(GTK_MENU(m_help), FALSE);
     GtkWidget *i_help = gtk_menu_item_new_with_mnemonic("_Help");
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(i_help), m_help);
     add_mi(m_help, "_Contents\tF1", G_CALLBACK(on_help_contents), app);

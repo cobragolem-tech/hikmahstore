@@ -1,12 +1,12 @@
 {
   "id": "hikmah-notes",
   "name": "Notes",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "category": "Utilities",
   "arch": "amd64",
   "description": "Classic Windows 10 Notepad style Text & Code Editor for Hikmah OS",
-  "package": "pool/hikmah-notes_2.0.0_amd64.hik",
+  "package": "pool/hikmah-notes_2.0.1_amd64.hik",
   "icon": "",
-  "size_bytes": 15916,
-  "sha256": "ae2ae3cb9f024fab1134d5432cd935c206d8b0cc077f773ffe00994fa9385faa"
+  "size_bytes": 16268,
+  "sha256": "54bb2560db9189f9fc14e585235d4baab7906123ae9854394ab2be20c1df24bc"
 }
