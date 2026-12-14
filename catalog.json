@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-14T16:05:13Z",
+  "updated_utc": "2026-12-14T16:20:48Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -43,14 +43,14 @@
     {
       "id": "hikmah-taskbar",
       "name": "Hikmah Taskbar",
-      "version": "2.8.6",
+      "version": "2.8.7",
       "category": "System",
       "arch": "amd64",
-      "description": "Hikmah Taskbar v2.8.6 with Conditional 5x5 Tray Scrollbar, Native Super Shortcut & 24h Clock Sync",
-      "package": "pool/hikmah-taskbar_2.8.6_amd64.hik",
+      "description": "Windows 10 style Taskbar for Hikmah OS 2.0",
+      "package": "pool/hikmah-taskbar_2.8.7_amd64.hik",
       "icon": "apps/hikmah-taskbar/icon.png",
-      "size_bytes": 103792,
-      "sha256": "8f6834703b1735fa1e9f54fe8d91246b7cc04a5267d0f0c3ec431da74860a860"
+      "size_bytes": 71396,
+      "sha256": "d92f66d74db54fc806471bfd74aa05b077c2282a360a056d6ec8fd76efcf97f1"
     },
     {
       "id": "markaz",
