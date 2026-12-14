@@ -268,17 +268,21 @@ typedef struct {
     gint64 last_cc_close_us;
     int cc_last_w, cc_last_h;
 
-    /* Hidden Status Tray (< Arrow — STRICTLY Background X11 Tray Apps!) */
+    /* Hidden Status Tray (Up Arrow — Persistent XEmbed Background Apps + Scroll!) */
     GtkWidget *tray_arrow_btn;
     GtkWidget *tray_popup_win;
+    GtkWidget *tray_scroll;
     GtkWidget *tray_grid;
     GtkWidget *tray_empty_lbl;
     gint64 last_tray_close_us;
     gint64 tray_opened_us;
     guint tray_focus_hide_timer;
     int tray_last_w, tray_last_h;
-    Window xtray_clients[25];
+    Window xtray_clients[64];
+    GtkWidget *xtray_cells[64];
+    GtkWidget *xtray_socks[64];
     int xtray_count;
+    bool tray_shutting_down;
     Atom atom_tray_sel;
     Atom atom_tray_opcode;
 
