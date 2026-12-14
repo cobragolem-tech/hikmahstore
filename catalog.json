@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-14T02:56:48Z",
+  "updated_utc": "2026-12-14T02:56:49Z",
   "apps": [
     {
       "id": "hikmah-settings",
@@ -19,14 +19,14 @@
     {
       "id": "hikmah-taskbar",
       "name": "Hikmah Taskbar",
-      "version": "2.8.3",
+      "version": "2.8.4",
       "category": "System",
       "arch": "amd64",
       "description": "Hikmah Taskbar v2.8.2 with Global Accent Color, Settings Launcher & Tight Clock Badge",
-      "package": "pool/hikmah-taskbar_2.8.3_amd64.hik",
+      "package": "pool/hikmah-taskbar_2.8.4_amd64.hik",
       "icon": "apps/hikmah-taskbar/icon.png",
-      "size_bytes": 102568,
-      "sha256": "c36db8ce70edefd216506d3d094335a4d1ea2fb29b386331c2d5e7efd92c2d3d"
+      "size_bytes": 103696,
+      "sha256": "b98e147310c1913f7c6374b7820d0005d9f1dd89e27f2f57d95b4ec61764e88a"
     },
     {
       "id": "markaz",

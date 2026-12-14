@@ -476,7 +476,6 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
     }
 
     int start_w = sh->bar_h + 2;
-    int dock_w  = sh->icon_px + 10;
 
     gchar *css = g_strdup_printf(
         "#hikmah-taskbar, #hikmah-start-menu, #hikmah-cal-flyout, #hikmah-preview-popup, "
@@ -493,7 +492,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         "  background-color: transparent; border: none; border-right: 1px solid %s; box-shadow: none; }\n"
         "#start-btn:hover { background-color: %s; }\n"
         "#start-btn.active { background-color: %s; }\n"
-        ".dock-btn { min-width: %dpx; padding: 2px 4px; margin: 0; border-radius: 3px; "
+        ".dock-btn { min-width: 0; padding: 2px 6px; margin: 0; border-radius: 3px; "
         "  background-color: transparent; border: 1px solid transparent; box-shadow: none; color: %s; }\n"
         "#overflow-btn { min-width: 26px; padding: 0 5px; margin: 2px 2px; border-radius: 3px; "
         "  background-color: transparent; border: 1px solid transparent; color: %s; font-size: 13px; font-weight: 700; box-shadow: none; }\n"
@@ -668,7 +667,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         /* taskbar + overflow */
         shell_bg, shell_bdr, shell_fg,
         start_w, shell_bdr, shell_hov, act_bg,
-        dock_w, shell_fg,
+        shell_fg,
         shell_fg, shell_hov, run_bdr,
         shell_bg, shell_bdr, shell_fg,
         shell_muted,
@@ -1356,13 +1355,16 @@ static void ensure_in_order(HikmahShell *sh, const char *key) {
     }
 }
 
+#define DOCK_SLOT_GAP 4
+
 static void dock_recalc_targets(HikmahShell *sh) {
     int x = 0;
     for (int i = 0; i < sh->dock_slot_count; i++) {
         sh->dock_slots[i].target_x = (double)x;
-        x += sh->dock_slots[i].width + 2;
+        x += sh->dock_slots[i].width + DOCK_SLOT_GAP;
     }
-    int btn_h = (sh->bar_h > 10) ? (sh->bar_h - 6) : 34;
+    int bh = hikmah_effective_bar_h(sh);
+    int btn_h = (bh > 10) ? (bh - 6) : 34;
     if (sh->dock_box) {
         gtk_widget_set_size_request(sh->dock_box, x > 2 ? x : 2, btn_h);
     }
@@ -1445,24 +1447,23 @@ static gboolean on_dock_btn_motion(GtkWidget *btn, GdkEventMotion *ev, gpointer 
     if (sh->drag_active && sh->drag_slot_idx >= 0 && sh->drag_slot_idx < sh->dock_slot_count) {
         DockAnimSlot *ds = &sh->dock_slots[sh->drag_slot_idx];
         int total_w = 0;
-        for (int i = 0; i < sh->dock_slot_count; i++) total_w += sh->dock_slots[i].width + 2;
-        double max_x = (double)(total_w - ds->width - 2);
+        for (int i = 0; i < sh->dock_slot_count; i++) total_w += sh->dock_slots[i].width + DOCK_SLOT_GAP;
+        double max_x = (double)(total_w - ds->width - DOCK_SLOT_GAP);
         if (max_x < 0.0) max_x = 0.0;
 
-        /* Dragged app smoothly tracks mouse pixel-by-pixel! */
-        double nx = sh->drag_orig_slot_x + (ev->x_root - sh->drag_start_x);
-        if (nx < 0.0) nx = 0.0;
-        if (nx > max_x) nx = max_x;
-        ds->cur_x = nx;
-        gtk_fixed_move(GTK_FIXED(sh->dock_box), btn, (int)lround(nx), 0);
+        /* Unclamped raw_nx for swaps so FIRST (0) and LAST (n-1) slots ALWAYS swap cleanly! */
+        double raw_nx = sh->drag_orig_slot_x + (ev->x_root - sh->drag_start_x);
+        double vis_x = raw_nx;
+        if (vis_x < 0.0) vis_x = 0.0;
+        if (vis_x > max_x) vis_x = max_x;
+        ds->cur_x = vis_x;
+        gtk_fixed_move(GTK_FIXED(sh->dock_box), btn, (int)lround(vis_x), 0);
 
-        double drag_cx = nx + ((double)ds->width * 0.5);
-
-        /* Swap left smoothly while neighbor glides right! */
+        /* Swap left smoothly while neighbor glides right (works all the way to index 0!) */
         while (sh->drag_slot_idx > 0) {
             int L = sh->drag_slot_idx - 1;
-            double l_mid = sh->dock_slots[L].target_x + ((double)sh->dock_slots[L].width * 0.5);
-            if (drag_cx < l_mid) {
+            double l_thresh = sh->dock_slots[L].target_x + ((double)sh->dock_slots[L].width * 0.45);
+            if (raw_nx < l_thresh) {
                 DockAnimSlot tmp = sh->dock_slots[L];
                 sh->dock_slots[L] = sh->dock_slots[sh->drag_slot_idx];
                 sh->dock_slots[sh->drag_slot_idx] = tmp;
@@ -1474,11 +1475,12 @@ static gboolean on_dock_btn_motion(GtkWidget *btn, GdkEventMotion *ev, gpointer 
                 break;
             }
         }
-        /* Swap right smoothly while neighbor glides left! */
+        /* Swap right smoothly while neighbor glides left (works all the way to last index!) */
         while (sh->drag_slot_idx + 1 < sh->dock_slot_count) {
             int R = sh->drag_slot_idx + 1;
-            double r_mid = sh->dock_slots[R].target_x + ((double)sh->dock_slots[R].width * 0.5);
-            if (drag_cx > r_mid) {
+            double drag_right = raw_nx + (double)sh->dock_slots[sh->drag_slot_idx].width;
+            double r_thresh = sh->dock_slots[R].target_x + ((double)sh->dock_slots[R].width * 0.55);
+            if (drag_right > r_thresh) {
                 DockAnimSlot tmp = sh->dock_slots[R];
                 sh->dock_slots[R] = sh->dock_slots[sh->drag_slot_idx];
                 sh->dock_slots[sh->drag_slot_idx] = tmp;
@@ -2137,7 +2139,7 @@ static void hikmah_rebuild_dock_now(HikmahShell *sh) {
     int avail_w = sh->mon_w - start_w - tray_w - 14;
     if (avail_w < 80) avail_w = 80;
 
-    int base_slot = (sh->icon_px + 10) + 5;
+    int base_slot = (sh->icon_px + 16) + DOCK_SLOT_GAP;
     int total_need = 0;
     for (int i = 0; i < sh->group_count; i++) {
         total_need += (sh->groups[i].win_count > 1) ? (base_slot + 11) : base_slot;
@@ -2174,7 +2176,8 @@ static void hikmah_rebuild_dock_now(HikmahShell *sh) {
     }
 
     int run_x = 0;
-    int btn_h = (sh->bar_h > 10) ? (sh->bar_h - 6) : 34;
+    int cur_bh = hikmah_effective_bar_h(sh);
+    int btn_h = (cur_bh > 10) ? (cur_bh - 6) : 34;
     bool need_anim = false;
     for (int i = 0; i < visible_count; i++) {
         TaskGroup *g = &sh->groups[i];
@@ -2232,7 +2235,11 @@ static void hikmah_rebuild_dock_now(HikmahShell *sh) {
         g_signal_connect(btn, "enter-notify-event",   G_CALLBACK(on_dock_btn_enter), sh);
         g_signal_connect(btn, "leave-notify-event",   G_CALLBACK(on_dock_btn_leave), sh);
 
-        int btn_w = (g->win_count > 1) ? (sh->icon_px + 22) : (sh->icon_px + 12);
+        gtk_widget_show_all(btn);
+        int min_w = 0, nat_w = 0;
+        gtk_widget_get_preferred_width(btn, &min_w, &nat_w);
+        int base_w = (g->win_count > 1) ? (sh->icon_px + 28) : (sh->icon_px + 16);
+        int btn_w = (nat_w > base_w) ? nat_w : base_w;
         gtk_widget_set_size_request(btn, btn_w, btn_h);
 
         double start_x = (double)run_x;
@@ -2253,7 +2260,7 @@ static void hikmah_rebuild_dock_now(HikmahShell *sh) {
         sl->width = btn_w;
 
         gtk_fixed_put(GTK_FIXED(sh->dock_box), btn, (int)lround(start_x), 0);
-        run_x += btn_w + 2;
+        run_x += btn_w + DOCK_SLOT_GAP;
     }
 
     gtk_widget_set_size_request(sh->dock_box, run_x > 2 ? run_x : 2, btn_h);
@@ -3653,7 +3660,7 @@ static void build_taskbar_window(HikmahShell *sh) {
 
     sh->dock_box = gtk_fixed_new();
     gtk_widget_set_valign(sh->dock_box, GTK_ALIGN_CENTER);
-    gtk_box_pack_start(GTK_BOX(sh->bar_root), sh->dock_box, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(sh->bar_root), sh->dock_box, FALSE, FALSE, 4);
 
     sh->overflow_btn = gtk_button_new_with_label("▴");
     gtk_widget_set_name(sh->overflow_btn, "overflow-btn");
