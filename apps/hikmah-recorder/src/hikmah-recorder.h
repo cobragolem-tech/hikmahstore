@@ -21,7 +21,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HR_VER            "2.0.0"
+#define HR_VER            "2.0.1"
 #define HR_DEFAULT_ACCENT "#0078d7"
 #define WAVE_BARS         110
 #define MAX_PINS          64
@@ -44,9 +44,13 @@ typedef struct {
 
 typedef struct {
     GtkWidget *win;
+    GtkWidget *overlay;
     GtkWidget *main_hbox;
+    GtkWidget *left_spacer;
+    GtkWidget *drawer_scrim;
     GtkWidget *sidebar_revealer;
     GtkWidget *sidebar_box;
+    GtkWidget *btn_drawer_close;
     GtkWidget *right_box;
     GtkWidget *btn_menu;
     GtkWidget *search_entry;
@@ -66,11 +70,13 @@ typedef struct {
     GtkWidget *rec_ctrl_box;
     GtkWidget *btn_pin;
     GtkWidget *btn_rec_main;
+    GtkWidget *img_rec_main;
     GtkWidget *btn_save_rec;
 
     GtkWidget *play_ctrl_box;
     GtkWidget *btn_rew10;
     GtkWidget *btn_play_main;
+    GtkWidget *img_play_main;
     GtkWidget *btn_fwd10;
     GtkWidget *btn_new_rec_pill;
 

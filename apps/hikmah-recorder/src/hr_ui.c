@@ -1,5 +1,7 @@
 #include "hikmah-recorder.h"
 
+#define SIDEBAR_W 304
+
 static void ui_apply_css(RecApp *app);
 static void ui_rebuild_list(RecApp *app);
 static void ui_rebuild_pins(RecApp *app);
@@ -8,10 +10,11 @@ static void ui_update_play_progress(RecApp *app);
 static void ui_open_save_dialog(RecApp *app);
 static void ui_switch_to_record(RecApp *app);
 static void ui_switch_to_player(RecApp *app, int idx, bool auto_play);
+static void ui_set_drawer_open(RecApp *app, bool open);
 
 static void on_sigusr1(int sig) { (void)sig; g_reload_sys = 1; }
 
-/* ==================== THEME & CSS ==================== */
+/* ==================== THEME & POLISHED CSS ==================== */
 static void ui_apply_css(RecApp *app) {
     bool dk = app->sys_dark;
     const char *bg      = dk ? "#131417" : "#f5f6f8";
@@ -26,31 +29,32 @@ static void ui_apply_css(RecApp *app) {
 
     gchar *css = g_strdup_printf(
         "#hr-win { background-color: %s; color: %s; }\n"
-        ".hr-sidebar { background-color: %s; border-right: 1px solid %s; }\n"
+        ".hr-sidebar { background-color: %s; border-right: 1px solid %s; padding: 16px 14px 14px 14px; }\n"
+        ".hr-scrim { background-color: rgba(0,0,0,0.48); }\n"
         ".hr-title { font-size: 19px; font-weight: 700; color: %s; }\n"
         ".hr-sub { font-size: 12px; color: %s; }\n"
         ".hr-timer { font-size: 40px; font-weight: 700; font-family: monospace; color: %s; }\n"
         ".hr-fname { font-size: 13px; color: %s; }\n"
-        ".hr-card { background-color: %s; border: 1px solid %s; border-radius: 14px; padding: 10px 12px; margin: 3px 2px; transition: background-color 140ms ease; }\n"
+        ".hr-card { background-color: %s; border: 1px solid %s; border-radius: 14px; padding: 9px 11px; margin: 3px 0; transition: background-color 140ms ease; }\n"
         ".hr-card:hover { background-color: %s; }\n"
         ".hr-card-sel { border: 1.5px solid #e53935; background-color: %s; }\n"
         ".hr-card-title { font-size: 13px; font-weight: 600; color: %s; }\n"
         ".hr-dur-pill { background-color: rgba(229,57,53,0.16); color: #ff5c63; border-radius: 999px; padding: 3px 9px; font-size: 11px; font-weight: 700; }\n"
         ".hr-dur-pill-play { background-color: rgba(46,204,113,0.18); color: #2ecc71; border-radius: 999px; padding: 3px 9px; font-size: 11px; font-weight: 700; }\n"
-        ".hr-rec-btn { background-color: #e53935; background-image: none; color: #ffffff; border: none; border-radius: 999px; min-width: 66px; min-height: 66px; font-size: 22px; font-weight: 700; box-shadow: 0 5px 16px rgba(229,57,53,0.45); transition: background-color 140ms ease; }\n"
-        ".hr-rec-btn:hover { background-color: #f44336; }\n"
-        ".hr-rec-btn:active { background-color: #c62828; }\n"
-        ".hr-circle-btn { background-color: %s; background-image: none; color: %s; border: 1px solid %s; border-radius: 999px; min-width: 48px; min-height: 48px; font-size: 13px; font-weight: 700; padding: 0 6px; }\n"
-        ".hr-circle-btn:hover { background-color: %s; border-color: %s; }\n"
-        ".hr-circle-btn:disabled { opacity: 0.35; }\n"
-        ".hr-icon-btn { background-color: transparent; background-image: none; color: %s; border: none; border-radius: 999px; min-width: 36px; min-height: 36px; padding: 0; }\n"
-        ".hr-icon-btn:hover { background-color: rgba(128,128,128,0.22); }\n"
-        ".hr-new-rec-btn { background-color: rgba(229,57,53,0.14); background-image: none; color: #ff5c63; border: 1px solid rgba(229,57,53,0.42); border-radius: 999px; padding: 6px 16px; font-size: 12.5px; font-weight: 700; }\n"
-        ".hr-new-rec-btn:hover { background-color: #e53935; color: #ffffff; border-color: #e53935; }\n"
-        ".hr-new-plus { background-color: #e53935; color: #ffffff; border-radius: 999px; min-width: 20px; min-height: 20px; font-size: 14px; font-weight: 800; }\n"
-        ".hr-pin-chip { background-color: rgba(255,193,7,0.16); background-image: none; color: #f5b400; border: 1px solid rgba(255,193,7,0.35); border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 700; }\n"
-        ".hr-pin-chip:hover { background-color: rgba(255,193,7,0.28); }\n"
-        ".hr-search { background-color: %s; color: %s; border: 1px solid %s; border-radius: 999px; padding: 5px 12px; }\n"
+        "button.hr-rec-btn { background-color: #e53935; background-image: none; color: #ffffff; border: none; border-radius: 999px; min-width: 66px; min-height: 66px; padding: 0; margin: 0; box-shadow: 0 6px 18px rgba(229,57,53,0.44); transition: background-color 140ms ease; }\n"
+        "button.hr-rec-btn:hover { background-color: #f44336; }\n"
+        "button.hr-rec-btn:active { background-color: #c62828; }\n"
+        "button.hr-circle-btn { background-color: %s; background-image: none; color: %s; border: 1px solid %s; border-radius: 999px; min-width: 50px; min-height: 50px; padding: 0; margin: 0; font-size: 12.5px; font-weight: 700; }\n"
+        "button.hr-circle-btn:hover { background-color: %s; border-color: %s; }\n"
+        "button.hr-circle-btn:disabled { opacity: 0.35; }\n"
+        "button.hr-icon-btn { background-color: transparent; background-image: none; color: %s; border: none; border-radius: 999px; min-width: 34px; min-height: 34px; padding: 0; margin: 0; }\n"
+        "button.hr-icon-btn:hover { background-color: rgba(128,128,128,0.22); }\n"
+        "button.hr-new-rec-btn { background-color: rgba(229,57,53,0.13); background-image: none; color: #ff5c63; border: 1px solid rgba(229,57,53,0.42); border-radius: 999px; padding: 6px 16px 6px 8px; font-size: 12.5px; font-weight: 700; }\n"
+        "button.hr-new-rec-btn:hover { background-color: #e53935; color: #ffffff; border-color: #e53935; }\n"
+        ".hr-new-plus { background-color: #e53935; color: #ffffff; border-radius: 999px; min-width: 22px; min-height: 22px; padding: 0; font-size: 14px; font-weight: 800; }\n"
+        "button.hr-pin-chip { background-color: rgba(255,193,7,0.16); background-image: none; color: #f5b400; border: 1px solid rgba(255,193,7,0.35); border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 700; }\n"
+        "button.hr-pin-chip:hover { background-color: rgba(255,193,7,0.28); }\n"
+        ".hr-search { background-color: %s; color: %s; border: 1px solid %s; border-radius: 999px; padding: 6px 12px; }\n"
         "scale.hr-seek { padding: 6px 0; }\n"
         "scale.hr-seek trough { min-height: 4px; border-radius: 999px; background-color: %s; }\n"
         "scale.hr-seek highlight { min-height: 4px; border-radius: 999px; background-color: #e53935; }\n"
@@ -73,16 +77,24 @@ static void ui_apply_css(RecApp *app) {
     if (!app->css_prov) {
         app->css_prov = gtk_css_provider_new();
         GdkScreen *scr = gdk_screen_get_default();
-        if (scr) gtk_style_context_add_provider_for_screen(scr, GTK_STYLE_PROVIDER(app->css_prov), GTK_STYLE_PROVIDER_PRIORITY_USER + 6);
+        if (scr) gtk_style_context_add_provider_for_screen(scr, GTK_STYLE_PROVIDER(app->css_prov), GTK_STYLE_PROVIDER_PRIORITY_USER + 10);
     }
     gtk_css_provider_load_from_data(app->css_prov, css, -1, NULL);
     g_free(css);
     if (app->wave_area) gtk_widget_queue_draw(app->wave_area);
 }
 
-static void set_timer_markup(GtkWidget *lbl, double sec) {
+static void set_timer_markup(GtkWidget *lbl, double sec, bool active) {
     char raw[32];
     hr_fmt_mmsscc(sec, raw, sizeof(raw));
+
+    if (!active && sec < 0.01) {
+        char mk[128];
+        snprintf(mk, sizeof(mk), "<span alpha=\"48%%\">%s</span>", raw);
+        gtk_label_set_markup(GTK_LABEL(lbl), mk);
+        return;
+    }
+
     int first_nz = 0;
     while (raw[first_nz] && (raw[first_nz] == '0' || raw[first_nz] == ':')) first_nz++;
     if (raw[first_nz] == '.') first_nz = (first_nz > 0) ? (first_nz - 1) : 0;
@@ -98,12 +110,12 @@ static void set_timer_markup(GtkWidget *lbl, double sec) {
     }
 }
 
-/* ==================== 60 FPS SMOOTH CAIRO WAVEFORM ==================== */
+/* ==================== 60 FPS SMOOTH ADAPTIVE CAIRO WAVEFORM ==================== */
 static gboolean on_wave_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     RecApp *app = (RecApp *)data;
     int w = gtk_widget_get_allocated_width(widget);
     int h = gtk_widget_get_allocated_height(widget);
-    if (w <= 16 || h <= 16) return FALSE;
+    if (w <= 20 || h <= 20) return FALSE;
 
     bool dk = app->sys_dark;
     cairo_save(cr);
@@ -131,23 +143,30 @@ static gboolean on_wave_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     cairo_close_path(cr);
     cairo_clip(cr);
 
-    double ruler_y = 22.0;
+    double ruler_y = 24.0;
     double pad_x = 18.0;
     double usable_w = w - pad_x * 2.0;
     double total_t = (app->view_mode == VIEW_PLAYER)
         ? (app->play_dur > 0.1 ? app->play_dur : 1.0)
         : (app->rec_elapsed > 6.0 ? app->rec_elapsed : 6.0);
 
+    int ticks = (w < 380) ? 3 : ((w < 560) ? 4 : 5);
     cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(cr, 10.0);
-    for (int t = 0; t <= 5; t++) {
-        double tx = pad_x + (usable_w * t) / 5.0;
-        double sec_val = (total_t * t) / 5.0;
+    for (int t = 0; t <= ticks; t++) {
+        double tx = pad_x + (usable_w * t) / (double)ticks;
+        double sec_val = (total_t * t) / (double)ticks;
         char tlbl[16];
         hr_fmt_mmss(sec_val, tlbl, sizeof(tlbl));
-        if (dk) cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.30);
-        else    cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.38);
-        cairo_move_to(cr, tx - (t == 5 ? 24 : 12), 15.0);
+        cairo_text_extents_t ext;
+        cairo_text_extents(cr, tlbl, &ext);
+        double lx = tx - ext.width * 0.5;
+        if (t == 0) lx = pad_x;
+        if (t == ticks) lx = w - pad_x - ext.width;
+
+        if (dk) cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.32);
+        else    cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.40);
+        cairo_move_to(cr, lx, 16.0);
         cairo_show_text(cr, tlbl);
         cairo_set_line_width(cr, 1.0);
         cairo_move_to(cr, tx, ruler_y);
@@ -172,10 +191,14 @@ static gboolean on_wave_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     sp = app->scroll_phase;
     pthread_mutex_unlock(&app->mtx);
 
-    double step = usable_w / (double)WAVE_BARS;
-    double bar_w = step * 0.50;
+    int vis_bars = (int)(usable_w / 7.2);
+    if (vis_bars < 34) vis_bars = 34;
+    if (vis_bars > WAVE_BARS) vis_bars = WAVE_BARS;
+
+    double step = usable_w / (double)vis_bars;
+    double bar_w = step * 0.46;
     if (bar_w < 2.2) bar_w = 2.2;
-    if (bar_w > 5.0) bar_w = 5.0;
+    if (bar_w > 4.6) bar_w = 4.6;
     double max_half = (h - ruler_y) * 0.40;
 
     double progress = 0.0;
@@ -187,15 +210,23 @@ static gboolean on_wave_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
 
     double sub_shift = (app->is_recording && !app->rec_paused) ? (sp * step) : 0.0;
 
-    for (int i = 0; i < WAVE_BARS; i++) {
-        int idx = (app->view_mode == VIEW_RECORD) ? ((head + i) % WAVE_BARS) : i;
-        double amp = bars[idx];
+    for (int i = 0; i < vis_bars; i++) {
+        int src_idx;
+        if (app->view_mode == VIEW_RECORD) {
+            int offset = WAVE_BARS - vis_bars + i;
+            src_idx = (head + offset) % WAVE_BARS;
+        } else {
+            src_idx = (int)(((double)i * (double)WAVE_BARS) / (double)vis_bars);
+            if (src_idx >= WAVE_BARS) src_idx = WAVE_BARS - 1;
+        }
+
+        double amp = bars[src_idx];
         double bh = amp * max_half;
         if (bh < 3.0) bh = 3.0;
         double x = pad_x + i * step - sub_shift + (step - bar_w) * 0.5;
         if (x < pad_x - bar_w || x > w - pad_x) continue;
 
-        double frac = (double)i / (double)WAVE_BARS;
+        double frac = (double)i / (double)vis_bars;
         if (app->view_mode == VIEW_RECORD) {
             if (app->is_recording) {
                 double alpha = 0.38 + 0.60 * frac;
@@ -461,6 +492,7 @@ static void on_settings_clicked(GtkButton *btn, gpointer data) {
 static void on_ctx_play(GtkMenuItem *mi, gpointer data) {
     RecApp *app = (RecApp *)data;
     int idx = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(mi), "idx"));
+    if (!app->is_wide) ui_set_drawer_open(app, false);
     ui_switch_to_player(app, idx, true);
 }
 static void on_ctx_rename(GtkMenuItem *mi, gpointer data) {
@@ -544,7 +576,7 @@ static gboolean on_card_button_press(GtkWidget *w, GdkEventButton *ev, gpointer 
     }
     if (ev->button == 1 && ev->type == GDK_BUTTON_PRESS) {
         if (app->is_recording) return TRUE;
-        if (!app->is_wide) gtk_revealer_set_reveal_child(GTK_REVEALER(app->sidebar_revealer), FALSE);
+        if (!app->is_wide) ui_set_drawer_open(app, false);
         ui_switch_to_player(app, idx, true);
         return TRUE;
     }
@@ -654,7 +686,7 @@ static void ui_rebuild_pins(RecApp *app) {
     gtk_widget_show_all(app->pins_wrap);
 }
 
-/* ==================== MODE SWITCHING & LIGHTWEIGHT PROGRESS SYNC ==================== */
+/* ==================== MODE SWITCHING & CONTROLS SYNC ==================== */
 static void ui_switch_to_record(RecApp *app) {
     hr_play_stop(app);
     app->view_mode = VIEW_RECORD;
@@ -697,7 +729,7 @@ static void ui_switch_to_player(RecApp *app, int idx, bool auto_play) {
 
 static void ui_update_play_progress(RecApp *app) {
     if (app->view_mode != VIEW_PLAYER) return;
-    set_timer_markup(app->lbl_timer, app->play_pos);
+    set_timer_markup(app->lbl_timer, app->play_pos, (app->is_playing || app->play_pos >= 0.01));
 
     char c1[24], c2[24];
     hr_fmt_mmss(app->play_pos, c1, sizeof(c1));
@@ -721,19 +753,24 @@ static void ui_sync_controls(RecApp *app) {
         gtk_widget_hide(app->btn_new_rec_pill);
 
         if (app->is_recording) {
-            set_timer_markup(app->lbl_timer, app->rec_elapsed);
+            set_timer_markup(app->lbl_timer, app->rec_elapsed, true);
             gtk_label_set_text(GTK_LABEL(app->lbl_header_title), app->rec_paused ? "Paused" : "Recording");
             gtk_label_set_text(GTK_LABEL(app->lbl_subtitle), app->default_rec_name);
-            gtk_button_set_label(GTK_BUTTON(app->btn_rec_main), app->rec_paused ? "▶" : "❚❚");
+            gtk_image_set_from_icon_name(GTK_IMAGE(app->img_rec_main),
+                app->rec_paused ? "media-playback-start-symbolic" : "media-playback-pause-symbolic",
+                GTK_ICON_SIZE_LARGE_TOOLBAR);
+            gtk_widget_show(app->btn_pin);
+            gtk_widget_show(app->btn_save_rec);
             gtk_widget_set_sensitive(app->btn_pin, TRUE);
             gtk_widget_set_sensitive(app->btn_save_rec, TRUE);
         } else {
-            set_timer_markup(app->lbl_timer, 0.0);
+            set_timer_markup(app->lbl_timer, 0.0, false);
             gtk_label_set_text(GTK_LABEL(app->lbl_header_title), "Voice Recorder");
             gtk_label_set_text(GTK_LABEL(app->lbl_subtitle), "Ready to record in ~/Recordings");
-            gtk_button_set_label(GTK_BUTTON(app->btn_rec_main), "●");
-            gtk_widget_set_sensitive(app->btn_pin, FALSE);
-            gtk_widget_set_sensitive(app->btn_save_rec, FALSE);
+            gtk_image_set_from_icon_name(GTK_IMAGE(app->img_rec_main),
+                "audio-input-microphone-symbolic", GTK_ICON_SIZE_LARGE_TOOLBAR);
+            gtk_widget_hide(app->btn_pin);
+            gtk_widget_hide(app->btn_save_rec);
         }
     } else {
         gtk_widget_hide(app->rec_ctrl_box);
@@ -752,13 +789,53 @@ static void ui_sync_controls(RecApp *app) {
                 (app->is_playing && !app->play_paused) ? "Playing" : "Paused / Ready");
         }
 
-        gtk_button_set_label(GTK_BUTTON(app->btn_play_main),
-                             (app->is_playing && !app->play_paused) ? "❚❚" : "▶");
+        gtk_image_set_from_icon_name(GTK_IMAGE(app->img_play_main),
+            (app->is_playing && !app->play_paused) ? "media-playback-pause-symbolic" : "media-playback-start-symbolic",
+            GTK_ICON_SIZE_LARGE_TOOLBAR);
         ui_update_play_progress(app);
     }
 }
 
-/* ==================== BUTTON CALLBACKS ==================== */
+/* ==================== BUTTON & OVERLAY DRAWER CALLBACKS ==================== */
+static void ui_set_drawer_open(RecApp *app, bool open) {
+    if (app->is_wide) {
+        gtk_widget_hide(app->drawer_scrim);
+        gtk_widget_hide(app->btn_drawer_close);
+        gtk_widget_show(app->sidebar_revealer);
+        gtk_revealer_set_reveal_child(GTK_REVEALER(app->sidebar_revealer), TRUE);
+        return;
+    }
+    if (open) {
+        gtk_widget_show(app->drawer_scrim);
+        gtk_widget_show(app->btn_drawer_close);
+        gtk_widget_show(app->sidebar_revealer);
+        gtk_revealer_set_reveal_child(GTK_REVEALER(app->sidebar_revealer), TRUE);
+    } else {
+        gtk_widget_hide(app->drawer_scrim);
+        gtk_revealer_set_reveal_child(GTK_REVEALER(app->sidebar_revealer), FALSE);
+    }
+}
+
+static void on_revealer_done(GObject *obj, GParamSpec *pspec, gpointer data) {
+    (void)pspec;
+    RecApp *app = (RecApp *)data;
+    if (!app->is_wide && !gtk_revealer_get_reveal_child(GTK_REVEALER(obj)) &&
+        !gtk_revealer_get_child_revealed(GTK_REVEALER(obj))) {
+        gtk_widget_hide(app->sidebar_revealer);
+    }
+}
+
+static gboolean on_scrim_press(GtkWidget *w, GdkEventButton *ev, gpointer data) {
+    (void)w; (void)ev;
+    ui_set_drawer_open((RecApp *)data, false);
+    return TRUE;
+}
+
+static void on_drawer_close_clicked(GtkButton *b, gpointer data) {
+    (void)b;
+    ui_set_drawer_open((RecApp *)data, false);
+}
+
 static void on_rec_main_clicked(GtkButton *b, gpointer data) {
     (void)b;
     RecApp *app = (RecApp *)data;
@@ -830,8 +907,8 @@ static void on_menu_clicked(GtkButton *b, gpointer data) {
     (void)b;
     RecApp *app = (RecApp *)data;
     if (app->is_wide) return;
-    gboolean cur = gtk_revealer_get_reveal_child(GTK_REVEALER(app->sidebar_revealer));
-    gtk_revealer_set_reveal_child(GTK_REVEALER(app->sidebar_revealer), !cur);
+    bool cur = gtk_revealer_get_reveal_child(GTK_REVEALER(app->sidebar_revealer));
+    ui_set_drawer_open(app, !cur);
 }
 
 static void on_search_changed(GtkSearchEntry *se, gpointer data) {
@@ -839,7 +916,7 @@ static void on_search_changed(GtkSearchEntry *se, gpointer data) {
     ui_rebuild_list((RecApp *)data);
 }
 
-/* ==================== RESPONSIVE LAYOUT (COMPACT VS FULLSCREEN/WIDE) ==================== */
+/* ==================== RESPONSIVE LAYOUT (OVERLAY DRAWER VS PERMANENT PANEL) ==================== */
 static void update_responsive_layout(RecApp *app, int width) {
     bool wide = app->is_maximized || (width >= 760);
     if (wide == app->is_wide) return;
@@ -847,10 +924,13 @@ static void update_responsive_layout(RecApp *app, int width) {
 
     if (wide) {
         gtk_widget_hide(app->btn_menu);
-        gtk_revealer_set_reveal_child(GTK_REVEALER(app->sidebar_revealer), TRUE);
+        gtk_widget_show(app->left_spacer);
+        ui_set_drawer_open(app, true);
     } else {
         gtk_widget_show(app->btn_menu);
-        gtk_revealer_set_reveal_child(GTK_REVEALER(app->sidebar_revealer), FALSE);
+        gtk_widget_hide(app->left_spacer);
+        ui_set_drawer_open(app, false);
+        gtk_widget_hide(app->sidebar_revealer);
     }
 }
 
@@ -905,7 +985,7 @@ static gboolean on_frame_tick(gpointer data) {
     pthread_mutex_unlock(&app->mtx);
 
     if (app->is_recording) {
-        set_timer_markup(app->lbl_timer, app->rec_elapsed);
+        set_timer_markup(app->lbl_timer, app->rec_elapsed, true);
         need_redraw = true;
     } else if (app->view_mode == VIEW_PLAYER) {
         if (app->play_finished_flag) {
@@ -964,76 +1044,46 @@ int main(int argc, char **argv) {
     app.win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(app.win, "hr-win");
     gtk_window_set_title(GTK_WINDOW(app.win), "Voice Recorder");
-    gtk_window_set_default_size(GTK_WINDOW(app.win), 440, 580);
+    gtk_window_set_default_size(GTK_WINDOW(app.win), 460, 580);
     gtk_widget_set_size_request(app.win, 360, 440);
     gtk_window_set_icon_name(GTK_WINDOW(app.win), "hikmah-recorder");
     g_signal_connect(app.win, "delete-event",       G_CALLBACK(on_win_delete),     &app);
     g_signal_connect(app.win, "size-allocate",      G_CALLBACK(on_win_size_alloc), &app);
     g_signal_connect(app.win, "window-state-event", G_CALLBACK(on_win_state),      &app);
 
+    app.overlay = gtk_overlay_new();
     app.main_hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 
-    /* Smooth Sliding Left Sidebar (GtkRevealer) */
-    app.sidebar_revealer = gtk_revealer_new();
-    gtk_revealer_set_transition_type(GTK_REVEALER(app.sidebar_revealer), GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT);
-    gtk_revealer_set_transition_duration(GTK_REVEALER(app.sidebar_revealer), 220);
-    gtk_revealer_set_reveal_child(GTK_REVEALER(app.sidebar_revealer), FALSE);
+    app.left_spacer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_size_request(app.left_spacer, SIDEBAR_W, -1);
+    gtk_widget_set_no_show_all(app.left_spacer, TRUE);
 
-    app.sidebar_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_widget_set_size_request(app.sidebar_box, 290, -1);
-    gtk_style_context_add_class(gtk_widget_get_style_context(app.sidebar_box), "hr-sidebar");
-    gtk_container_set_border_width(GTK_CONTAINER(app.sidebar_box), 14);
-
-    GtkWidget *l_all = gtk_label_new("All recordings");
-    gtk_label_set_xalign(GTK_LABEL(l_all), 0.0f);
-    gtk_style_context_add_class(gtk_widget_get_style_context(l_all), "hr-title");
-
-    app.lbl_rec_count = gtk_label_new("0 recordings");
-    gtk_label_set_xalign(GTK_LABEL(app.lbl_rec_count), 0.0f);
-    gtk_style_context_add_class(gtk_widget_get_style_context(app.lbl_rec_count), "hr-sub");
-
-    app.search_entry = gtk_search_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(app.search_entry), "Search recordings...");
-    gtk_style_context_add_class(gtk_widget_get_style_context(app.search_entry), "hr-search");
-    g_signal_connect(app.search_entry, "search-changed", G_CALLBACK(on_search_changed), &app);
-
-    GtkWidget *list_sc = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(list_sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    app.rec_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    gtk_container_add(GTK_CONTAINER(list_sc), app.rec_list_box);
-
-    gtk_box_pack_start(GTK_BOX(app.sidebar_box), l_all, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(app.sidebar_box), app.lbl_rec_count, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(app.sidebar_box), app.search_entry, FALSE, FALSE, 2);
-    gtk_box_pack_start(GTK_BOX(app.sidebar_box), list_sc, TRUE, TRUE, 4);
-    gtk_container_add(GTK_CONTAINER(app.sidebar_revealer), app.sidebar_box);
-
-    /* Right Main Pane */
     app.right_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_container_set_border_width(GTK_CONTAINER(app.right_box), 16);
 
-    GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     app.btn_menu = gtk_button_new_from_icon_name("open-menu-symbolic", GTK_ICON_SIZE_BUTTON);
     gtk_button_set_relief(GTK_BUTTON(app.btn_menu), GTK_RELIEF_NONE);
     gtk_widget_set_can_focus(app.btn_menu, FALSE);
+    gtk_widget_set_size_request(app.btn_menu, 34, 34);
     gtk_widget_set_tooltip_text(app.btn_menu, "All recordings");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_menu), "hr-icon-btn");
     g_signal_connect(app.btn_menu, "clicked", G_CALLBACK(on_menu_clicked), &app);
 
     app.lbl_header_title = gtk_label_new("Voice Recorder");
-    gtk_label_set_xalign(GTK_LABEL(app.lbl_header_title), 0.5f);
     gtk_label_set_ellipsize(GTK_LABEL(app.lbl_header_title), PANGO_ELLIPSIZE_END);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.lbl_header_title), "hr-title");
 
     GtkWidget *btn_cfg = gtk_button_new_from_icon_name("emblem-system-symbolic", GTK_ICON_SIZE_BUTTON);
     gtk_button_set_relief(GTK_BUTTON(btn_cfg), GTK_RELIEF_NONE);
     gtk_widget_set_can_focus(btn_cfg, FALSE);
+    gtk_widget_set_size_request(btn_cfg, 34, 34);
     gtk_widget_set_tooltip_text(btn_cfg, "Settings");
     gtk_style_context_add_class(gtk_widget_get_style_context(btn_cfg), "hr-icon-btn");
     g_signal_connect(btn_cfg, "clicked", G_CALLBACK(on_settings_clicked), &app);
 
     gtk_box_pack_start(GTK_BOX(hdr), app.btn_menu, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(hdr), app.lbl_header_title, TRUE, TRUE, 0);
+    gtk_box_set_center_widget(GTK_BOX(hdr), app.lbl_header_title);
     gtk_box_pack_end(GTK_BOX(hdr), btn_cfg, FALSE, FALSE, 0);
 
     GtkWidget *timer_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
@@ -1067,23 +1117,42 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(app.play_seek_box), app.play_scale, TRUE, TRUE, 0);
     gtk_box_pack_end(GTK_BOX(app.play_seek_box), app.lbl_play_tot, FALSE, FALSE, 0);
 
-    /* Record Mode Controls: [★ Pin]   [● / ❚❚]   [✓ Save] */
-    app.rec_ctrl_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 22);
+    /* Record Mode Controls: True 1:1 Circles */
+    app.rec_ctrl_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 24);
     gtk_widget_set_halign(app.rec_ctrl_box, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(app.rec_ctrl_box, GTK_ALIGN_CENTER);
 
-    app.btn_pin = gtk_button_new_with_label("★");
+    app.btn_pin = gtk_button_new();
+    GtkWidget *img_pin = gtk_image_new_from_icon_name("bookmark-new-symbolic", GTK_ICON_SIZE_BUTTON);
+    gtk_image_set_pixel_size(GTK_IMAGE(img_pin), 18);
+    gtk_button_set_image(GTK_BUTTON(app.btn_pin), img_pin);
+    gtk_widget_set_size_request(app.btn_pin, 50, 50);
+    gtk_widget_set_halign(app.btn_pin, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(app.btn_pin, GTK_ALIGN_CENTER);
     gtk_widget_set_can_focus(app.btn_pin, FALSE);
     gtk_widget_set_tooltip_text(app.btn_pin, "Place Pin / Bookmark");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_pin), "hr-circle-btn");
     g_signal_connect(app.btn_pin, "clicked", G_CALLBACK(on_pin_clicked), &app);
 
-    app.btn_rec_main = gtk_button_new_with_label("●");
+    app.btn_rec_main = gtk_button_new();
+    app.img_rec_main = gtk_image_new_from_icon_name("audio-input-microphone-symbolic", GTK_ICON_SIZE_LARGE_TOOLBAR);
+    gtk_image_set_pixel_size(GTK_IMAGE(app.img_rec_main), 26);
+    gtk_button_set_image(GTK_BUTTON(app.btn_rec_main), app.img_rec_main);
+    gtk_widget_set_size_request(app.btn_rec_main, 66, 66);
+    gtk_widget_set_halign(app.btn_rec_main, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(app.btn_rec_main, GTK_ALIGN_CENTER);
     gtk_widget_set_can_focus(app.btn_rec_main, FALSE);
     gtk_widget_set_tooltip_text(app.btn_rec_main, "Record / Pause / Resume");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_rec_main), "hr-rec-btn");
     g_signal_connect(app.btn_rec_main, "clicked", G_CALLBACK(on_rec_main_clicked), &app);
 
-    app.btn_save_rec = gtk_button_new_with_label("✓");
+    app.btn_save_rec = gtk_button_new();
+    GtkWidget *img_sav = gtk_image_new_from_icon_name("object-select-symbolic", GTK_ICON_SIZE_BUTTON);
+    gtk_image_set_pixel_size(GTK_IMAGE(img_sav), 20);
+    gtk_button_set_image(GTK_BUTTON(app.btn_save_rec), img_sav);
+    gtk_widget_set_size_request(app.btn_save_rec, 50, 50);
+    gtk_widget_set_halign(app.btn_save_rec, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(app.btn_save_rec, GTK_ALIGN_CENTER);
     gtk_widget_set_can_focus(app.btn_save_rec, FALSE);
     gtk_widget_set_tooltip_text(app.btn_save_rec, "Save Recording");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_save_rec), "hr-circle-btn");
@@ -1093,23 +1162,36 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(app.rec_ctrl_box), app.btn_rec_main, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.rec_ctrl_box), app.btn_save_rec, FALSE, FALSE, 0);
 
-    /* Player Mode Controls: [-10s]   [▶ / ❚❚]   [+10s] */
-    app.play_ctrl_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 22);
+    /* Player Mode Controls: True 1:1 Circles */
+    app.play_ctrl_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 24);
     gtk_widget_set_halign(app.play_ctrl_box, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(app.play_ctrl_box, GTK_ALIGN_CENTER);
 
     app.btn_rew10 = gtk_button_new_with_label("-10s");
+    gtk_widget_set_size_request(app.btn_rew10, 50, 50);
+    gtk_widget_set_halign(app.btn_rew10, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(app.btn_rew10, GTK_ALIGN_CENTER);
     gtk_widget_set_can_focus(app.btn_rew10, FALSE);
     gtk_widget_set_tooltip_text(app.btn_rew10, "Back 10 seconds");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_rew10), "hr-circle-btn");
     g_signal_connect(app.btn_rew10, "clicked", G_CALLBACK(on_rew10_clicked), &app);
 
-    app.btn_play_main = gtk_button_new_with_label("▶");
+    app.btn_play_main = gtk_button_new();
+    app.img_play_main = gtk_image_new_from_icon_name("media-playback-start-symbolic", GTK_ICON_SIZE_LARGE_TOOLBAR);
+    gtk_image_set_pixel_size(GTK_IMAGE(app.img_play_main), 26);
+    gtk_button_set_image(GTK_BUTTON(app.btn_play_main), app.img_play_main);
+    gtk_widget_set_size_request(app.btn_play_main, 66, 66);
+    gtk_widget_set_halign(app.btn_play_main, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(app.btn_play_main, GTK_ALIGN_CENTER);
     gtk_widget_set_can_focus(app.btn_play_main, FALSE);
     gtk_widget_set_tooltip_text(app.btn_play_main, "Play / Pause");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_play_main), "hr-rec-btn");
     g_signal_connect(app.btn_play_main, "clicked", G_CALLBACK(on_play_main_clicked), &app);
 
     app.btn_fwd10 = gtk_button_new_with_label("+10s");
+    gtk_widget_set_size_request(app.btn_fwd10, 50, 50);
+    gtk_widget_set_halign(app.btn_fwd10, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(app.btn_fwd10, GTK_ALIGN_CENTER);
     gtk_widget_set_can_focus(app.btn_fwd10, FALSE);
     gtk_widget_set_tooltip_text(app.btn_fwd10, "Forward 10 seconds");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_fwd10), "hr-circle-btn");
@@ -1119,13 +1201,15 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(app.play_ctrl_box), app.btn_play_main, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.play_ctrl_box), app.btn_fwd10, FALSE, FALSE, 0);
 
-    /* Compact Red "+ New Recording" Pill Button (Player Mode only) */
+    /* Compact Red "+ New Recording" Pill */
     app.btn_new_rec_pill = gtk_button_new();
     gtk_widget_set_can_focus(app.btn_new_rec_pill, FALSE);
     gtk_widget_set_halign(app.btn_new_rec_pill, GTK_ALIGN_CENTER);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_new_rec_pill), "hr-new-rec-btn");
     GtkWidget *np_hb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *np_plus = gtk_label_new("+");
+    gtk_widget_set_size_request(np_plus, 22, 22);
+    gtk_widget_set_valign(np_plus, GTK_ALIGN_CENTER);
     gtk_style_context_add_class(gtk_widget_get_style_context(np_plus), "hr-new-plus");
     GtkWidget *np_txt = gtk_label_new("New Recording");
     gtk_box_pack_start(GTK_BOX(np_hb), np_plus, FALSE, FALSE, 0);
@@ -1142,9 +1226,71 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(app.right_box), app.play_ctrl_box, FALSE, FALSE, 6);
     gtk_box_pack_start(GTK_BOX(app.right_box), app.btn_new_rec_pill, FALSE, FALSE, 2);
 
-    gtk_box_pack_start(GTK_BOX(app.main_hbox), app.sidebar_revealer, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.main_hbox), app.left_spacer, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.main_hbox), app.right_box, TRUE, TRUE, 0);
-    gtk_container_add(GTK_CONTAINER(app.win), app.main_hbox);
+    gtk_container_add(GTK_CONTAINER(app.overlay), app.main_hbox);
+
+    /* Overlay Dim Backdrop */
+    app.drawer_scrim = gtk_event_box_new();
+    gtk_widget_add_events(app.drawer_scrim, GDK_BUTTON_PRESS_MASK);
+    gtk_widget_set_no_show_all(app.drawer_scrim, TRUE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.drawer_scrim), "hr-scrim");
+    g_signal_connect(app.drawer_scrim, "button-press-event", G_CALLBACK(on_scrim_press), &app);
+    gtk_overlay_add_overlay(GTK_OVERLAY(app.overlay), app.drawer_scrim);
+
+    /* Edge-to-Edge Sidebar Drawer */
+    app.sidebar_revealer = gtk_revealer_new();
+    gtk_revealer_set_transition_type(GTK_REVEALER(app.sidebar_revealer), GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT);
+    gtk_revealer_set_transition_duration(GTK_REVEALER(app.sidebar_revealer), 200);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(app.sidebar_revealer), FALSE);
+    gtk_widget_set_halign(app.sidebar_revealer, GTK_ALIGN_START);
+    gtk_widget_set_valign(app.sidebar_revealer, GTK_ALIGN_FILL);
+    gtk_widget_set_no_show_all(app.sidebar_revealer, TRUE);
+    g_signal_connect(app.sidebar_revealer, "notify::child-revealed", G_CALLBACK(on_revealer_done), &app);
+
+    app.sidebar_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_size_request(app.sidebar_box, SIDEBAR_W, -1);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.sidebar_box), "hr-sidebar");
+
+    GtkWidget *sb_hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *l_all = gtk_label_new("All recordings");
+    gtk_label_set_xalign(GTK_LABEL(l_all), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(l_all), "hr-title");
+
+    app.btn_drawer_close = gtk_button_new_from_icon_name("window-close-symbolic", GTK_ICON_SIZE_MENU);
+    gtk_button_set_relief(GTK_BUTTON(app.btn_drawer_close), GTK_RELIEF_NONE);
+    gtk_widget_set_can_focus(app.btn_drawer_close, FALSE);
+    gtk_widget_set_size_request(app.btn_drawer_close, 30, 30);
+    gtk_widget_set_no_show_all(app.btn_drawer_close, TRUE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_drawer_close), "hr-icon-btn");
+    g_signal_connect(app.btn_drawer_close, "clicked", G_CALLBACK(on_drawer_close_clicked), &app);
+
+    gtk_box_pack_start(GTK_BOX(sb_hdr), l_all, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(sb_hdr), app.btn_drawer_close, FALSE, FALSE, 0);
+
+    app.lbl_rec_count = gtk_label_new("0 recordings");
+    gtk_label_set_xalign(GTK_LABEL(app.lbl_rec_count), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.lbl_rec_count), "hr-sub");
+
+    app.search_entry = gtk_search_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app.search_entry), "Search recordings...");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.search_entry), "hr-search");
+    g_signal_connect(app.search_entry, "search-changed", G_CALLBACK(on_search_changed), &app);
+
+    GtkWidget *list_sc = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(list_sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    app.rec_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_container_add(GTK_CONTAINER(list_sc), app.rec_list_box);
+
+    gtk_box_pack_start(GTK_BOX(app.sidebar_box), sb_hdr, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.sidebar_box), app.lbl_rec_count, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.sidebar_box), app.search_entry, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(app.sidebar_box), list_sc, TRUE, TRUE, 4);
+    gtk_widget_show_all(app.sidebar_box);
+    gtk_container_add(GTK_CONTAINER(app.sidebar_revealer), app.sidebar_box);
+    gtk_overlay_add_overlay(GTK_OVERLAY(app.overlay), app.sidebar_revealer);
+
+    gtk_container_add(GTK_CONTAINER(app.win), app.overlay);
 
     ui_apply_css(&app);
     ui_rebuild_list(&app);
@@ -1152,7 +1298,6 @@ int main(int argc, char **argv) {
     gtk_widget_show_all(app.win);
     ui_sync_controls(&app);
 
-    /* 60 FPS smooth animation loop */
     g_timeout_add(16, on_frame_tick, &app);
     gtk_main();
 
