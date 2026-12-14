@@ -333,6 +333,19 @@ static void setup_global_super_key(HikmahShell *sh) {
 }
 
 /* ==================== UNIFIED LIGHT/DARK + CUSTOM COLOR CSS ==================== */
+static void blend_hex(const GdkRGBA *base, double tr, double tg, double tb, double amt, char *out, size_t sz) {
+    double r = base->red   + (tr - base->red)   * amt;
+    double g = base->green + (tg - base->green) * amt;
+    double b = base->blue  + (tb - base->blue)  * amt;
+    if (r < 0.0) r = 0.0;
+    else if (r > 1.0) r = 1.0;
+    if (g < 0.0) g = 0.0;
+    else if (g > 1.0) g = 1.0;
+    if (b < 0.0) b = 0.0;
+    else if (b > 1.0) b = 1.0;
+    snprintf(out, sz, "#%02x%02x%02x", (int)(r * 255.0 + 0.5), (int)(g * 255.0 + 0.5), (int)(b * 255.0 + 0.5));
+}
+
 static void update_settings_theme_buttons(HikmahShell *sh) {
     if (sh->set_dark_btn) {
         GtkStyleContext *sc = gtk_widget_get_style_context(sh->set_dark_btn);
@@ -356,6 +369,9 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
             "gtk-application-prefer-dark-theme", dk ? TRUE : FALSE, NULL);
     }
 
+    char b_pane[16], b_surf[16], b_inp[16], b_bdr_str[16], b_bdr_sub[16];
+    char b_hov[16], b_btn[16], b_btn_hov[16], b_sb_tr[16], b_sb_th[16];
+
     const char *pane_bg  = dk ? "#12171e" : "#ffffff";
     const char *surf_bg  = dk ? "#18202b" : "#f4f7fb";
     const char *inp_bg   = dk ? "#0d1117" : "#ffffff";
@@ -368,6 +384,9 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
     const char *btn_bg   = dk ? "#232c39" : "#ffffff";
     const char *btn_hov  = dk ? "#2d394a" : "#e2ecf7";
     const char *accent   = (sh->accent_color[0] == '#') ? sh->accent_color : (dk ? "#3b82f6" : "#1d6fd8");
+
+    const char *sb_trough = dk ? "#12171e" : "#ffffff";
+    const char *sb_thumb  = dk ? "rgba(255, 255, 255, 0.24)" : "rgba(20, 30, 45, 0.26)";
 
     const char *shell_bg     = sh->use_custom_color ? sh->custom_color : (dk ? "#161b22" : "#e4ebf4");
     const char *shell_fg     = dk ? "#e6edf3" : "#141b24";
@@ -384,24 +403,62 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
     const char *act_bdr  = dk ? "rgba(150, 210, 255, 0.65)" : "rgba(29, 111, 216, 0.72)";
     const char *min_bg   = dk ? "rgba(255, 255, 255, 0.05)" : "rgba(30, 50, 80, 0.09)";
 
+    /* Chameleon Harmonic Color Blending: EVERY inner pane, tile, input, hover & scrollbar
+       blends seamlessly with ANY custom color picked by the user! */
     if (sh->use_custom_color) {
         GdkRGBA rgba;
         if (gdk_rgba_parse(&rgba, sh->custom_color)) {
             double lum = 0.299 * rgba.red + 0.587 * rgba.green + 0.114 * rgba.blue;
-            if (lum > 0.56) {
+            if (lum > 0.54) {
+                /* Light custom tint -> crisp blended light surfaces + dark legible text */
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.72, b_pane,    sizeof(b_pane));
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.44, b_surf,    sizeof(b_surf));
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.88, b_inp,     sizeof(b_inp));
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.58, b_btn,     sizeof(b_btn));
+                blend_hex(&rgba, 0.0, 0.0, 0.0, 0.10, b_btn_hov, sizeof(b_btn_hov));
+                blend_hex(&rgba, 0.0, 0.0, 0.0, 0.13, b_hov,     sizeof(b_hov));
+                blend_hex(&rgba, 0.0, 0.0, 0.0, 0.16, b_bdr_sub, sizeof(b_bdr_sub));
+                blend_hex(&rgba, 0.0, 0.0, 0.0, 0.28, b_bdr_str, sizeof(b_bdr_str));
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.72, b_sb_tr,   sizeof(b_sb_tr));
+                blend_hex(&rgba, 0.0, 0.0, 0.0, 0.28, b_sb_th,   sizeof(b_sb_th));
+
+                pane_bg   = b_pane;    surf_bg  = b_surf;    inp_bg   = b_inp;
+                btn_bg    = b_btn;     btn_hov  = b_btn_hov; item_hov = b_hov;
+                bdr_sub   = b_bdr_sub; bdr_str  = b_bdr_str;
+                sb_trough = b_sb_tr;   sb_thumb = b_sb_th;
+                fg_main   = "#111822"; fg_sub   = "#384656"; fg_ph    = "#556578";
+
                 shell_fg     = "#111822";
                 shell_muted  = "#384656";
-                shell_bdr    = "rgba(0, 0, 0, 0.24)";
-                shell_sep    = "rgba(0, 0, 0, 0.16)";
+                shell_bdr    = "rgba(0, 0, 0, 0.22)";
+                shell_sep    = "rgba(0, 0, 0, 0.15)";
                 shell_hov    = "rgba(0, 0, 0, 0.09)";
                 shell_btn_bg = "rgba(255, 255, 255, 0.72)";
                 shell_btn_hv = "rgba(255, 255, 255, 0.94)";
                 run_bg       = "rgba(255, 255, 255, 0.52)";
-                run_bdr      = "rgba(0, 0, 0, 0.28)";
-                act_bg       = "rgba(255, 255, 255, 0.82)";
-                act_bdr      = "rgba(29, 111, 216, 0.75)";
+                run_bdr      = "rgba(0, 0, 0, 0.26)";
+                act_bg       = "rgba(255, 255, 255, 0.84)";
+                act_bdr      = accent;
                 min_bg       = "rgba(0, 0, 0, 0.07)";
             } else {
+                /* Dark/Rich custom tint -> deep blended inner panes + crisp light text */
+                blend_hex(&rgba, 0.0, 0.0, 0.0, 0.24, b_pane,    sizeof(b_pane));
+                blend_hex(&rgba, 0.0, 0.0, 0.0, 0.12, b_surf,    sizeof(b_surf));
+                blend_hex(&rgba, 0.0, 0.0, 0.0, 0.36, b_inp,     sizeof(b_inp));
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.10, b_btn,     sizeof(b_btn));
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.18, b_btn_hov, sizeof(b_btn_hov));
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.16, b_hov,     sizeof(b_hov));
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.14, b_bdr_sub, sizeof(b_bdr_sub));
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.26, b_bdr_str, sizeof(b_bdr_str));
+                blend_hex(&rgba, 0.0, 0.0, 0.0, 0.24, b_sb_tr,   sizeof(b_sb_tr));
+                blend_hex(&rgba, 1.0, 1.0, 1.0, 0.28, b_sb_th,   sizeof(b_sb_th));
+
+                pane_bg   = b_pane;    surf_bg  = b_surf;    inp_bg   = b_inp;
+                btn_bg    = b_btn;     btn_hov  = b_btn_hov; item_hov = b_hov;
+                bdr_sub   = b_bdr_sub; bdr_str  = b_bdr_str;
+                sb_trough = b_sb_tr;   sb_thumb = b_sb_th;
+                fg_main   = "#eef4fb"; fg_sub   = "#b5c5d8"; fg_ph    = "#8da0b5";
+
                 shell_fg     = "#f0f6fc";
                 shell_muted  = "#b9c7d8";
                 shell_bdr    = "rgba(255, 255, 255, 0.22)";
@@ -410,9 +467,9 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
                 shell_btn_bg = "rgba(255, 255, 255, 0.11)";
                 shell_btn_hv = "rgba(255, 255, 255, 0.20)";
                 run_bg       = "rgba(255, 255, 255, 0.13)";
-                run_bdr      = "rgba(255, 255, 255, 0.32)";
-                act_bg       = "rgba(140, 200, 255, 0.28)";
-                act_bdr      = "rgba(165, 220, 255, 0.70)";
+                run_bdr      = "rgba(255, 255, 255, 0.30)";
+                act_bg       = "rgba(255, 255, 255, 0.22)";
+                act_bdr      = accent;
                 min_bg       = "rgba(255, 255, 255, 0.06)";
             }
         }
@@ -436,7 +493,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         "  background-color: transparent; border: none; border-right: 1px solid %s; box-shadow: none; }\n"
         "#start-btn:hover { background-color: %s; }\n"
         "#start-btn.active { background-color: %s; }\n"
-        ".dock-btn { min-width: %dpx; padding: 2px 4px; margin: 2px 1px; border-radius: 3px; "
+        ".dock-btn { min-width: %dpx; padding: 2px 4px; margin: 0; border-radius: 3px; "
         "  background-color: transparent; border: 1px solid transparent; box-shadow: none; color: %s; }\n"
         "#overflow-btn { min-width: 26px; padding: 0 5px; margin: 2px 2px; border-radius: 3px; "
         "  background-color: transparent; border: 1px solid transparent; color: %s; font-size: 13px; font-weight: 700; box-shadow: none; }\n"
@@ -558,7 +615,8 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         ".cc-tile-sub { font-size: 10px; color: %s; }\n"
         ".cc-tile-arr { font-size: 14px; font-weight: 700; color: %s; }\n"
         ".cc-sub-title { font-size: 13px; font-weight: 700; color: %s; }\n"
-        ".cc-sliders-box { background-color: %s; border: 1px solid %s; border-radius: 2px; padding: 8px 10px; }\n"
+        ".cc-sliders-box { background-color: %s; border: 1px solid %s; border-radius: 2px; padding: 8px 10px; color: %s; }\n"
+        ".cc-sliders-box .cc-icon-btn { color: %s; }\n"
         "#hikmah-cc-win scale trough { min-height: 4px; border-radius: 0; background-color: %s; }\n"
         "#hikmah-cc-win scale highlight { background-color: %s; border-radius: 0; }\n"
         "#hikmah-cc-win scale slider { min-width: 12px; min-height: 16px; border-radius: 1px; background-color: %s; border: 1px solid %s; }\n"
@@ -585,6 +643,18 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         ".toast-time { font-size: 9px; color: %s; }\n"
         ".toast-sum { font-size: 11px; font-weight: 700; color: %s; }\n"
         ".toast-body { font-size: 10.5px; color: %s; }\n"
+        /* Chameleon Scrollbars (blend dynamically with Dark, Light & ANY Custom Color!) */
+        "#hikmah-start-menu scrollbar, #hikmah-cal-flyout scrollbar, #hikmah-overflow-popup scrollbar, #hikmah-cc-win scrollbar { "
+        "  background-color: %s; border: none; min-width: 7px; min-height: 7px; padding: 0; margin: 0; "
+        "  -GtkScrollbar-has-backward-stepper: 0; -GtkScrollbar-has-forward-stepper: 0; }\n"
+        "#hikmah-start-menu scrollbar trough, #hikmah-cal-flyout scrollbar trough, #hikmah-overflow-popup scrollbar trough, #hikmah-cc-win scrollbar trough { "
+        "  background-color: %s; border: none; border-radius: 0; min-width: 7px; }\n"
+        "#hikmah-start-menu scrollbar slider, #hikmah-cal-flyout scrollbar slider, #hikmah-overflow-popup scrollbar slider, #hikmah-cc-win scrollbar slider { "
+        "  background-color: %s; border: none; border-radius: 4px; min-width: 5px; min-height: 28px; margin: 1px; }\n"
+        "#hikmah-start-menu scrollbar slider:hover, #hikmah-cal-flyout scrollbar slider:hover, #hikmah-overflow-popup scrollbar slider:hover, #hikmah-cc-win scrollbar slider:hover, "
+        "#hikmah-start-menu scrollbar slider:active, #hikmah-cal-flyout scrollbar slider:active, #hikmah-overflow-popup scrollbar slider:active, #hikmah-cc-win scrollbar slider:active { "
+        "  background-color: %s; }\n"
+        "#hikmah-start-menu scrolledwindow junction, #hikmah-cal-flyout scrolledwindow junction, #hikmah-cc-win scrolledwindow junction { background-color: %s; }\n"
         /* Settings, Profile & Menus */
         "#hikmah-tb-settings, #hikmah-profile-win { background-color: %s; color: %s; }\n"
         "#hikmah-tb-settings checkbutton { color: %s; }\n"
@@ -663,7 +733,7 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         accent, accent,
         fg_main, fg_sub, fg_sub,
         shell_fg,
-        pane_bg, bdr_sub,
+        pane_bg, bdr_sub, fg_main, fg_main,
         bdr_str, accent, fg_main, bdr_str,
         shell_sep,
         shell_fg, shell_hov, shell_bdr,
@@ -681,6 +751,8 @@ void hikmah_apply_theme_css(HikmahShell *sh) {
         item_hov, accent,
         accent, fg_sub,
         fg_main, fg_sub,
+        /* chameleon scrollbars */
+        sb_trough, sb_trough, sb_thumb, accent, sb_trough,
         /* settings */
         surf_bg, fg_main, fg_main, fg_main,
         btn_bg, bdr_str, fg_main,
@@ -1274,7 +1346,7 @@ static gboolean on_prev_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer data)
     return FALSE;
 }
 
-/* ==================== LIVE-SLIDE DRAG REORDERING ==================== */
+/* ==================== SMOOTH 60 FPS LIVE-SLIDE DRAG ANIMATION ==================== */
 static void ensure_in_order(HikmahShell *sh, const char *key) {
     for (int i = 0; i < sh->group_order_count; i++) {
         if (strcasecmp(sh->group_order[i], key) == 0) return;
@@ -1284,16 +1356,62 @@ static void ensure_in_order(HikmahShell *sh, const char *key) {
     }
 }
 
+static void dock_recalc_targets(HikmahShell *sh) {
+    int x = 0;
+    for (int i = 0; i < sh->dock_slot_count; i++) {
+        sh->dock_slots[i].target_x = (double)x;
+        x += sh->dock_slots[i].width + 2;
+    }
+    int btn_h = (sh->bar_h > 10) ? (sh->bar_h - 6) : 34;
+    if (sh->dock_box) {
+        gtk_widget_set_size_request(sh->dock_box, x > 2 ? x : 2, btn_h);
+    }
+}
+
+static gboolean dock_anim_tick_cb(gpointer data) {
+    HikmahShell *sh = (HikmahShell *)data;
+    if (!sh->dock_box) { sh->dock_anim_timer = 0; return G_SOURCE_REMOVE; }
+
+    bool moving = false;
+    for (int i = 0; i < sh->dock_slot_count; i++) {
+        if (sh->drag_active && i == sh->drag_slot_idx) continue;
+        DockAnimSlot *s = &sh->dock_slots[i];
+        if (!s->btn) continue;
+        double diff = s->target_x - s->cur_x;
+        if (fabs(diff) < 0.6) {
+            if (s->cur_x != s->target_x) {
+                s->cur_x = s->target_x;
+                gtk_fixed_move(GTK_FIXED(sh->dock_box), s->btn, (int)lround(s->cur_x), 0);
+            }
+        } else {
+            /* Smooth exponential glide (60 FPS, zero teleporting!) */
+            s->cur_x += diff * 0.28;
+            gtk_fixed_move(GTK_FIXED(sh->dock_box), s->btn, (int)lround(s->cur_x), 0);
+            moving = true;
+        }
+    }
+
+    if (!moving && !sh->drag_active) {
+        sh->dock_anim_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void dock_ensure_anim_running(HikmahShell *sh) {
+    if (!sh->dock_anim_timer) {
+        sh->dock_anim_timer = g_timeout_add(16, dock_anim_tick_cb, sh);
+    }
+}
+
 static void sync_group_order_from_dock_widgets(HikmahShell *sh) {
-    GList *children = gtk_container_get_children(GTK_CONTAINER(sh->dock_box));
     char new_order[MAX_GROUPS][128];
     int no = 0;
-    for (GList *l = children; l != NULL && no < MAX_GROUPS; l = l->next) {
-        const char *k = (const char *)g_object_get_data(G_OBJECT(l->data), "grp-key");
-        if (k && k[0]) snprintf(new_order[no++], 128, "%.127s", k);
+    for (int i = 0; i < sh->dock_slot_count && no < MAX_GROUPS; i++) {
+        if (sh->dock_slots[i].key[0]) {
+            snprintf(new_order[no++], 128, "%.127s", sh->dock_slots[i].key);
+        }
     }
-    g_list_free(children);
-
     for (int i = 0; i < sh->group_order_count && no < MAX_GROUPS; i++) {
         bool exists = false;
         for (int j = 0; j < no; j++) if (strcasecmp(new_order[j], sh->group_order[i]) == 0) exists = true;
@@ -1317,39 +1435,61 @@ static gboolean on_dock_btn_motion(GtkWidget *btn, GdkEventMotion *ev, gpointer 
     HikmahShell *sh = (HikmahShell *)data;
     if (!sh->drag_pressed || sh->drag_btn != btn || sh->locked) return FALSE;
 
-    if (!sh->drag_active && fabs(ev->x_root - sh->drag_start_x) > 7.0) {
+    if (!sh->drag_active && fabs(ev->x_root - sh->drag_start_x) > 5.0) {
         sh->drag_active = true;
         hide_preview_popup(sh);
         gtk_style_context_add_class(gtk_widget_get_style_context(btn), "dragging");
+        dock_ensure_anim_running(sh);
     }
 
-    if (sh->drag_active && gtk_widget_get_window(sh->dock_box)) {
-        int bx = 0, by = 0;
-        gdk_window_get_origin(gtk_widget_get_window(sh->dock_box), &bx, &by);
-        int local_x = (int)ev->x_root - bx;
+    if (sh->drag_active && sh->drag_slot_idx >= 0 && sh->drag_slot_idx < sh->dock_slot_count) {
+        DockAnimSlot *ds = &sh->dock_slots[sh->drag_slot_idx];
+        int total_w = 0;
+        for (int i = 0; i < sh->dock_slot_count; i++) total_w += sh->dock_slots[i].width + 2;
+        double max_x = (double)(total_w - ds->width - 2);
+        if (max_x < 0.0) max_x = 0.0;
 
-        GList *children = gtk_container_get_children(GTK_CONTAINER(sh->dock_box));
-        int cur_idx = -1, idx = 0;
-        for (GList *l = children; l != NULL; l = l->next, idx++) {
-            if (GTK_WIDGET(l->data) == btn) { cur_idx = idx; break; }
-        }
+        /* Dragged app smoothly tracks mouse pixel-by-pixel! */
+        double nx = sh->drag_orig_slot_x + (ev->x_root - sh->drag_start_x);
+        if (nx < 0.0) nx = 0.0;
+        if (nx > max_x) nx = max_x;
+        ds->cur_x = nx;
+        gtk_fixed_move(GTK_FIXED(sh->dock_box), btn, (int)lround(nx), 0);
 
-        if (cur_idx >= 0) {
-            idx = 0;
-            for (GList *l = children; l != NULL; l = l->next, idx++) {
-                GtkWidget *sib = GTK_WIDGET(l->data);
-                if (sib == btn) continue;
-                GdkRectangle alloc;
-                gtk_widget_get_allocation(sib, &alloc);
-                int mid = alloc.x + (alloc.width / 2);
-                if ((idx < cur_idx && local_x < mid) || (idx > cur_idx && local_x > mid)) {
-                    gtk_box_reorder_child(GTK_BOX(sh->dock_box), btn, idx);
-                    sync_group_order_from_dock_widgets(sh);
-                    break;
-                }
+        double drag_cx = nx + ((double)ds->width * 0.5);
+
+        /* Swap left smoothly while neighbor glides right! */
+        while (sh->drag_slot_idx > 0) {
+            int L = sh->drag_slot_idx - 1;
+            double l_mid = sh->dock_slots[L].target_x + ((double)sh->dock_slots[L].width * 0.5);
+            if (drag_cx < l_mid) {
+                DockAnimSlot tmp = sh->dock_slots[L];
+                sh->dock_slots[L] = sh->dock_slots[sh->drag_slot_idx];
+                sh->dock_slots[sh->drag_slot_idx] = tmp;
+                sh->drag_slot_idx = L;
+                dock_recalc_targets(sh);
+                sync_group_order_from_dock_widgets(sh);
+                dock_ensure_anim_running(sh);
+            } else {
+                break;
             }
         }
-        g_list_free(children);
+        /* Swap right smoothly while neighbor glides left! */
+        while (sh->drag_slot_idx + 1 < sh->dock_slot_count) {
+            int R = sh->drag_slot_idx + 1;
+            double r_mid = sh->dock_slots[R].target_x + ((double)sh->dock_slots[R].width * 0.5);
+            if (drag_cx > r_mid) {
+                DockAnimSlot tmp = sh->dock_slots[R];
+                sh->dock_slots[R] = sh->dock_slots[sh->drag_slot_idx];
+                sh->dock_slots[sh->drag_slot_idx] = tmp;
+                sh->drag_slot_idx = R;
+                dock_recalc_targets(sh);
+                sync_group_order_from_dock_widgets(sh);
+                dock_ensure_anim_running(sh);
+            } else {
+                break;
+            }
+        }
     }
     return FALSE;
 }
@@ -1367,6 +1507,9 @@ static gboolean on_dock_btn_release(GtkWidget *btn, GdkEventButton *ev, gpointer
     sh->drag_pressed = false;
     sh->drag_active = false;
     sh->drag_btn = NULL;
+    sh->drag_slot_idx = -1;
+    /* Let released icon glide smoothly into its final target slot! */
+    dock_ensure_anim_running(sh);
     return FALSE;
 }
 
@@ -1507,6 +1650,15 @@ static gboolean on_dock_btn_press(GtkWidget *btn, GdkEventButton *ev, gpointer d
         sh->drag_just_finished = false;
         sh->drag_start_x = ev->x_root;
         sh->drag_btn = btn;
+        sh->drag_slot_idx = -1;
+        sh->drag_orig_slot_x = 0.0;
+        for (int i = 0; i < sh->dock_slot_count; i++) {
+            if (sh->dock_slots[i].btn == btn) {
+                sh->drag_slot_idx = i;
+                sh->drag_orig_slot_x = sh->dock_slots[i].cur_x;
+                break;
+            }
+        }
         snprintf(sh->drag_key, sizeof(sh->drag_key), "%.127s", key);
         return FALSE;
     }
@@ -1964,6 +2116,15 @@ static void hikmah_rebuild_dock_now(HikmahShell *sh) {
         }
     }
 
+    char prev_keys[MAX_GROUPS][128];
+    double prev_xs[MAX_GROUPS];
+    int prev_cnt = sh->dock_slot_count;
+    for (int i = 0; i < prev_cnt; i++) {
+        snprintf(prev_keys[i], 128, "%.127s", sh->dock_slots[i].key);
+        prev_xs[i] = sh->dock_slots[i].cur_x;
+    }
+    sh->dock_slot_count = 0;
+
     GList *old = gtk_container_get_children(GTK_CONTAINER(sh->dock_box));
     for (GList *l = old; l != NULL; l = l->next) gtk_widget_destroy(GTK_WIDGET(l->data));
     g_list_free(old);
@@ -2012,6 +2173,9 @@ static void hikmah_rebuild_dock_now(HikmahShell *sh) {
         }
     }
 
+    int run_x = 0;
+    int btn_h = (sh->bar_h > 10) ? (sh->bar_h - 6) : 34;
+    bool need_anim = false;
     for (int i = 0; i < visible_count; i++) {
         TaskGroup *g = &sh->groups[i];
         GtkWidget *btn = gtk_button_new();
@@ -2068,10 +2232,33 @@ static void hikmah_rebuild_dock_now(HikmahShell *sh) {
         g_signal_connect(btn, "enter-notify-event",   G_CALLBACK(on_dock_btn_enter), sh);
         g_signal_connect(btn, "leave-notify-event",   G_CALLBACK(on_dock_btn_leave), sh);
 
-        gtk_box_pack_start(GTK_BOX(sh->dock_box), btn, FALSE, FALSE, 0);
+        int btn_w = (g->win_count > 1) ? (sh->icon_px + 22) : (sh->icon_px + 12);
+        gtk_widget_set_size_request(btn, btn_w, btn_h);
+
+        double start_x = (double)run_x;
+        for (int pk = 0; pk < prev_cnt; pk++) {
+            if (strcasecmp(prev_keys[pk], g->key) == 0) {
+                start_x = prev_xs[pk];
+                break;
+            }
+        }
+        if (fabs(start_x - (double)run_x) > 0.6) need_anim = true;
+
+        DockAnimSlot *sl = &sh->dock_slots[sh->dock_slot_count++];
+        memset(sl, 0, sizeof(*sl));
+        snprintf(sl->key, sizeof(sl->key), "%.127s", g->key);
+        sl->btn = btn;
+        sl->cur_x = start_x;
+        sl->target_x = (double)run_x;
+        sl->width = btn_w;
+
+        gtk_fixed_put(GTK_FIXED(sh->dock_box), btn, (int)lround(start_x), 0);
+        run_x += btn_w + 2;
     }
 
+    gtk_widget_set_size_request(sh->dock_box, run_x > 2 ? run_x : 2, btn_h);
     gtk_widget_show_all(sh->dock_box);
+    if (need_anim) dock_ensure_anim_running(sh);
 }
 
 static gboolean rebuild_dock_idle_cb(gpointer data) {
@@ -3464,7 +3651,8 @@ static void build_taskbar_window(HikmahShell *sh) {
     g_signal_connect(sh->start_btn, "clicked", G_CALLBACK(on_start_clicked), sh);
     gtk_box_pack_start(GTK_BOX(sh->bar_root), sh->start_btn, FALSE, FALSE, 0);
 
-    sh->dock_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 1);
+    sh->dock_box = gtk_fixed_new();
+    gtk_widget_set_valign(sh->dock_box, GTK_ALIGN_CENTER);
     gtk_box_pack_start(GTK_BOX(sh->bar_root), sh->dock_box, FALSE, FALSE, 2);
 
     sh->overflow_btn = gtk_button_new_with_label("▴");

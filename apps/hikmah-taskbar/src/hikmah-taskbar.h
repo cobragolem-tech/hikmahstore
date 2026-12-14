@@ -89,6 +89,14 @@ typedef struct {
 } ToastItem;
 
 typedef struct {
+    char key[128];
+    GtkWidget *btn;
+    double cur_x;
+    double target_x;
+    int width;
+} DockAnimSlot;
+
+typedef struct {
     char app_id[128];
     int count;
     long last_used;
@@ -141,13 +149,18 @@ typedef struct {
     guint peek_hover_timer;
     bool peek_hover_active;
 
-    /* Live Direct-Slide Drag State (Taskbar only) */
+    /* Smooth 60 FPS Live-Slide Drag & Layout Animation (GtkFixed Dock) */
+    DockAnimSlot dock_slots[MAX_GROUPS];
+    int dock_slot_count;
     bool drag_pressed;
     bool drag_active;
     bool drag_just_finished;
+    int drag_slot_idx;
     double drag_start_x;
+    double drag_orig_slot_x;
     GtkWidget *drag_btn;
     char drag_key[128];
+    guint dock_anim_timer;
 
     /* Debounced Dock Rebuild */
     guint rebuild_idle_id;
