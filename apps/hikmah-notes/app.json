@@ -1,0 +1,12 @@
+{
+  "id": "hikmah-notes",
+  "name": "Hikmah Notes",
+  "version": "1.0.0",
+  "category": "Utilities",
+  "arch": "amd64",
+  "description": "Hikmah OS Samsung Notes Albums, 30-Day Recycle Bin & Full-Fledged Text/Code Editor",
+  "package": "pool/hikmah-notes_1.0.0_amd64.hik",
+  "icon": "",
+  "size_bytes": 26140,
+  "sha256": "6ffb77370b86486e659fc10c17d48b2a30c1b74e45671a636dd88775169c9a6c"
+}

@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-14T09:08:01Z",
+  "updated_utc": "2026-12-14T09:36:15Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -15,6 +15,18 @@
       "icon": "",
       "size_bytes": 24356,
       "sha256": "58025fffb9bef591a06ead2019910fb57fefa8cb6781813d72e6c78d346be11c"
+    },
+    {
+      "id": "hikmah-notes",
+      "name": "Hikmah Notes",
+      "version": "1.0.0",
+      "category": "Utilities",
+      "arch": "amd64",
+      "description": "Hikmah OS Samsung Notes Albums, 30-Day Recycle Bin & Full-Fledged Text/Code Editor",
+      "package": "pool/hikmah-notes_1.0.0_amd64.hik",
+      "icon": "",
+      "size_bytes": 26140,
+      "sha256": "6ffb77370b86486e659fc10c17d48b2a30c1b74e45671a636dd88775169c9a6c"
     },
     {
       "id": "hikmah-settings",
