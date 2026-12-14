@@ -1,12 +1,12 @@
 {
   "id": "hikmah-taskbar",
   "name": "Hikmah Taskbar",
-  "version": "2.8.7",
+  "version": "2.8.8",
   "category": "System",
   "arch": "amd64",
   "description": "Windows 10 style Taskbar for Hikmah OS 2.0",
-  "package": "pool/hikmah-taskbar_2.8.7_amd64.hik",
+  "package": "pool/hikmah-taskbar_2.8.8_amd64.hik",
   "icon": "apps/hikmah-taskbar/icon.png",
-  "size_bytes": 71396,
-  "sha256": "d92f66d74db54fc806471bfd74aa05b077c2282a360a056d6ec8fd76efcf97f1"
+  "size_bytes": 71248,
+  "sha256": "afc55f6f35c9cbe4c51755981a6e910f9b08f327d55f76a75bd8a048c845cf7e"
 }
