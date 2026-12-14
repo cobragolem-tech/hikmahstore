@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-14T02:47:55Z",
+  "updated_utc": "2026-12-14T02:56:48Z",
   "apps": [
     {
       "id": "hikmah-settings",
@@ -13,8 +13,8 @@
       "description": "Responsive Android-style System Settings with Whole-System Theme, Accent Color, App Manager & XFCE Modules",
       "package": "pool/hikmah-settings_1.1.1_amd64.hik",
       "icon": "",
-      "size_bytes": 39632,
-      "sha256": "53ae30c9243c31fa7e443370ce1569f8b2506aa7544ebd1f4023bcec872afb5e"
+      "size_bytes": 39496,
+      "sha256": "dbbe52128662ae55af0318c8c03bbd9b7a38559ab4f6728e144e92a6e25826ce"
     },
     {
       "id": "hikmah-taskbar",
