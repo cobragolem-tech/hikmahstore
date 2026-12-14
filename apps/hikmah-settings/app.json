@@ -7,6 +7,6 @@
   "description": "Responsive Android-style System Settings with Whole-System Theme, Accent Color, App Manager & XFCE Modules",
   "package": "pool/hikmah-settings_1.1.1_amd64.hik",
   "icon": "",
-  "size_bytes": 39448,
-  "sha256": "5e5a43cafaeab6d7a95ca69bd1675f0029e2d6583f81f0774e1d23e189ddd700"
+  "size_bytes": 39504,
+  "sha256": "6b4e8f453b85adff0498e869fdd611e460b3562f3bda8a8c43f5d93f272427e1"
 }
