@@ -7,6 +7,6 @@
   "description": "Classic Windows 10 Notepad style Text & Code Editor for Hikmah OS",
   "package": "pool/hikmah-notes_2.0.0_amd64.hik",
   "icon": "",
-  "size_bytes": 15972,
-  "sha256": "91341945eaafe149fe2f901d882d0ff9c7667e766d1cc50f7babd347b9acda0c"
+  "size_bytes": 15916,
+  "sha256": "ae2ae3cb9f024fab1134d5432cd935c206d8b0cc077f773ffe00994fa9385faa"
 }

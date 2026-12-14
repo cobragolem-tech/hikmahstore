@@ -322,8 +322,8 @@ static bool confirm_unsaved(NotesApp *app) {
         "Save", GTK_RESPONSE_YES, "Don't Save", GTK_RESPONSE_NO, "Cancel", GTK_RESPONSE_CANCEL, NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_YES);
     GtkWidget *ca = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
-    char msg[320];
-    snprintf(msg, sizeof(msg), "Do you want to save changes to %s?", name);
+    char msg[1120];
+    snprintf(msg, sizeof(msg), "Do you want to save changes to %.1023s?", name);
     GtkWidget *lbl = gtk_label_new(msg);
     gtk_container_set_border_width(GTK_CONTAINER(ca), 16);
     gtk_box_pack_start(GTK_BOX(ca), lbl, FALSE, FALSE, 4);
@@ -777,10 +777,7 @@ static void on_help_contents(GtkMenuItem *mi, gpointer data) {
     NotesApp *app = (NotesApp *)data;
     GtkWidget *dlg = gtk_message_dialog_new(GTK_WINDOW(app->win), GTK_DIALOG_MODAL,
         GTK_MESSAGE_INFO, GTK_BUTTONS_OK,
-        "Notes Shortcuts:\n"
-        "Ctrl+N: New   |   Ctrl+O: Open   |   Ctrl+S: Save   |   Ctrl+P: Print\n"
-        "Ctrl+Z: Undo   |   Ctrl+F: Find   |   F3: Find Next   |   Ctrl+H: Replace\n"
-        "Ctrl+G: Go To Line   |   F5: Time/Date   |   Ctrl+Scroll / Ctrl++/-: Zoom");
+        "Notes (v%s) is Classic and Official Text & Code Editor for Hikmah OS Build by Cobra Golem tech", HN_VER);
     gtk_dialog_run(GTK_DIALOG(dlg));
     gtk_widget_destroy(dlg);
 }
@@ -790,7 +787,7 @@ static void on_help_about(GtkMenuItem *mi, gpointer data) {
     NotesApp *app = (NotesApp *)data;
     GtkWidget *dlg = gtk_message_dialog_new(GTK_WINDOW(app->win), GTK_DIALOG_MODAL,
         GTK_MESSAGE_INFO, GTK_BUTTONS_OK,
-        "Notes (v2.0.0) classic Text & Code Editor for Hikmah OS Build by CObra Golem tech");
+        "Notes (v%s) is Classic and Official Text & Code Editor for Hikmah OS Build by Cobra Golem tech", HN_VER);
     gtk_dialog_run(GTK_DIALOG(dlg));
     gtk_widget_destroy(dlg);
 }
