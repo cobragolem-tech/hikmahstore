@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-14T16:26:08Z",
+  "updated_utc": "2026-12-14T16:26:09Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -19,14 +19,14 @@
     {
       "id": "hikmah-controlcenter",
       "name": "Hikmah Control Center",
-      "version": "2.8.7",
+      "version": "2.8.8",
       "category": "System",
       "arch": "amd64",
       "description": "Quick Settings & Control Center for Hikmah OS 2.0",
-      "package": "pool/hikmah-controlcenter_2.8.7_amd64.hik",
+      "package": "pool/hikmah-controlcenter_2.8.8_amd64.hik",
       "icon": "",
-      "size_bytes": 57112,
-      "sha256": "89bccd934855d9556fc81df4cf835d6834b91a0b714c9c74df6dc230c5d06dae"
+      "size_bytes": 57272,
+      "sha256": "f99f30c96603fa723446a722a1ad4189adddc360d17061dccb73e093a365e19c"
     },
     {
       "id": "hikmah-notes",
