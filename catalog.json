@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-14T16:26:09Z",
+  "updated_utc": "2026-12-14T16:37:45Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -39,6 +39,18 @@
       "icon": "",
       "size_bytes": 18068,
       "sha256": "616dd411edd3ba541515e2dc7c30ab90908045637e345bece6260616ebc2b925"
+    },
+    {
+      "id": "hikmah-recorder",
+      "name": "Voice Recorder",
+      "version": "1.0.0",
+      "category": "Multimedia",
+      "arch": "amd64",
+      "description": "Responsive Voice Recorder with live waveform, noise block & ~/Recordings",
+      "package": "pool/hikmah-recorder_1.0.0_amd64.hik",
+      "icon": "",
+      "size_bytes": 17632,
+      "sha256": "b6dde140dbf2000e67d355760f727d41bd82a714737beed4bbc6df694ff8e950"
     },
     {
       "id": "hikmah-settings",

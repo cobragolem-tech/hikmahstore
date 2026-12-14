@@ -1,0 +1,12 @@
+{
+  "id": "hikmah-recorder",
+  "name": "Voice Recorder",
+  "version": "1.0.0",
+  "category": "Multimedia",
+  "arch": "amd64",
+  "description": "Responsive Voice Recorder with live waveform, noise block & ~/Recordings",
+  "package": "pool/hikmah-recorder_1.0.0_amd64.hik",
+  "icon": "",
+  "size_bytes": 17632,
+  "sha256": "b6dde140dbf2000e67d355760f727d41bd82a714737beed4bbc6df694ff8e950"
+}
