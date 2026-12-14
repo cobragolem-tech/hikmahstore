@@ -22,11 +22,11 @@
       "version": "2.8.6",
       "category": "System",
       "arch": "amd64",
-      "description": "Hikmah Taskbar v2.8.2 with Global Accent Color, Settings Launcher & Tight Clock Badge",
+      "description": "Hikmah Taskbar v2.8.6 with Conditional 5x5 Tray Scrollbar, Native Super Shortcut & 24h Clock Sync",
       "package": "pool/hikmah-taskbar_2.8.6_amd64.hik",
       "icon": "apps/hikmah-taskbar/icon.png",
-      "size_bytes": 103856,
-      "sha256": "57e619bf5f116ebf655c7af8a4e368a37bd5de780b8c61bfb0f27b733e5e5e25"
+      "size_bytes": 103792,
+      "sha256": "8f6834703b1735fa1e9f54fe8d91246b7cc04a5267d0f0c3ec431da74860a860"
     },
     {
       "id": "markaz",

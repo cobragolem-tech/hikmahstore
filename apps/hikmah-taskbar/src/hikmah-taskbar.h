@@ -122,6 +122,7 @@ typedef struct {
     bool locked;
     bool enable_hover_peek;
     bool dnd_enabled;
+    bool use_24h;
 
     /* Dynamic CSS provider */
     GtkCssProvider *css_provider;

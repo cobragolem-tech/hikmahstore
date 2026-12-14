@@ -100,6 +100,7 @@ static void load_config(HikmahShell *sh) {
     sh->locked = false;
     sh->enable_hover_peek = true;
     sh->dnd_enabled = false;
+    sh->use_24h = false;
     sh->power_mode = 1;
     sh->eye_comfort_on = false;
     sh->airplane_on = false;
@@ -129,6 +130,8 @@ static void load_config(HikmahShell *sh) {
             sh->enable_hover_peek = (atoi(line + 11) != 0);
         } else if (strncmp(line, "DND=", 4) == 0) {
             sh->dnd_enabled = (atoi(line + 4) != 0);
+        } else if (strncmp(line, "USE_24H=", 8) == 0) {
+            sh->use_24h = (atoi(line + 8) != 0);
         } else if (strncmp(line, "POWER_MODE=", 11) == 0) {
             sh->power_mode = atoi(line + 11);
         } else if (strncmp(line, "EYE_COMFORT=", 12) == 0) {
@@ -161,6 +164,7 @@ void hikmah_save_config(HikmahShell *sh) {
     fprintf(f, "LOCKED=%d\n", sh->locked ? 1 : 0);
     fprintf(f, "HOVER_PEEK=%d\n", sh->enable_hover_peek ? 1 : 0);
     fprintf(f, "DND=%d\n", sh->dnd_enabled ? 1 : 0);
+    fprintf(f, "USE_24H=%d\n", sh->use_24h ? 1 : 0);
     fprintf(f, "POWER_MODE=%d\n", sh->power_mode);
     fprintf(f, "EYE_COMFORT=%d\n", sh->eye_comfort_on ? 1 : 0);
     fprintf(f, "AIRPLANE=%d\n", sh->airplane_on ? 1 : 0);
@@ -2875,11 +2879,11 @@ static gboolean update_clock_cb(gpointer data) {
     if (!tm) return G_SOURCE_CONTINUE;
 
     char tbuf[32], dbuf[32], big_t[32], big_d[64];
-    strftime(tbuf, sizeof(tbuf), "%I:%M %p", tm);
-    if (tbuf[0] == '0') memmove(tbuf, tbuf + 1, strlen(tbuf));
+    strftime(tbuf, sizeof(tbuf), sh->use_24h ? "%H:%M" : "%I:%M %p", tm);
+    if (!sh->use_24h && tbuf[0] == '0') memmove(tbuf, tbuf + 1, strlen(tbuf));
     strftime(dbuf, sizeof(dbuf), "%d-%m-%Y", tm);
-    strftime(big_t, sizeof(big_t), "%I:%M:%S %p", tm);
-    if (big_t[0] == '0') memmove(big_t, big_t + 1, strlen(big_t));
+    strftime(big_t, sizeof(big_t), sh->use_24h ? "%H:%M:%S" : "%I:%M:%S %p", tm);
+    if (!sh->use_24h && big_t[0] == '0') memmove(big_t, big_t + 1, strlen(big_t));
     strftime(big_d, sizeof(big_d), "%A, %d %B %Y", tm);
 
     gtk_label_set_text(GTK_LABEL(sh->clk_time_lbl), tbuf);
