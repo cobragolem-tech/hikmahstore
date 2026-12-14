@@ -1,12 +1,12 @@
 {
   "id": "hikmah-notes",
-  "name": "Hikmah Notes",
-  "version": "1.0.0",
+  "name": "Notes",
+  "version": "2.0.0",
   "category": "Utilities",
   "arch": "amd64",
-  "description": "Hikmah OS Samsung Notes Albums, 30-Day Recycle Bin & Full-Fledged Text/Code Editor",
-  "package": "pool/hikmah-notes_1.0.0_amd64.hik",
+  "description": "Classic Windows 10 Notepad style Text & Code Editor for Hikmah OS",
+  "package": "pool/hikmah-notes_2.0.0_amd64.hik",
   "icon": "",
-  "size_bytes": 26140,
-  "sha256": "6ffb77370b86486e659fc10c17d48b2a30c1b74e45671a636dd88775169c9a6c"
+  "size_bytes": 15900,
+  "sha256": "fe86782bc0020573058e1334e807ac462339671a461a99929be9e96348c4625e"
 }

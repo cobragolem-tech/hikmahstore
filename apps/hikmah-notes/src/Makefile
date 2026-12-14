@@ -4,8 +4,8 @@ LDFLAGS := $(shell pkg-config --libs gtk+-3.0)
 
 all: hikmah-notes
 
-hikmah-notes: hikmah-notes.c notes_core.c notes_core.h
-	$(CC) $(CFLAGS) hikmah-notes.c notes_core.c -o hikmah-notes $(LDFLAGS)
+hikmah-notes: hikmah-notes.c
+	$(CC) $(CFLAGS) hikmah-notes.c -o hikmah-notes $(LDFLAGS)
 	strip --strip-unneeded hikmah-notes 2>/dev/null || true
 
 clean:
