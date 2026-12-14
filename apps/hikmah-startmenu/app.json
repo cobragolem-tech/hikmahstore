@@ -1,12 +1,12 @@
 {
   "id": "hikmah-startmenu",
   "name": "Hikmah Start Menu",
-  "version": "2.8.7",
+  "version": "2.8.8",
   "category": "System",
   "arch": "amd64",
   "description": "Metro Classic Start Menu for Hikmah OS 2.0",
-  "package": "pool/hikmah-startmenu_2.8.7_amd64.hik",
+  "package": "pool/hikmah-startmenu_2.8.8_amd64.hik",
   "icon": "",
-  "size_bytes": 58300,
-  "sha256": "3cdbfe70bf57702b70d40b5746eec38d65ab8f5f1edfe7e661ff0b6e28027cd0"
+  "size_bytes": 58360,
+  "sha256": "7719f683c96aefa8aca108294ab21b1165dba6f8a06d0cf15646a946a6e12e94"
 }
