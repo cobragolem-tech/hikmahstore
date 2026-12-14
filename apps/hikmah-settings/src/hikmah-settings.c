@@ -97,130 +97,53 @@ static GtkWidget *make_transparent_icon_slot(int px) {
     return sp;
 }
 
-typedef enum {
-    VEC_AIRPLANE  = 1,
-    VEC_THEMES    = 2,
-    VEC_DESKTOP   = 3,
-    VEC_WALLPAPER = 4,
-    VEC_HOTSPOT   = 5
-} VecIconKind;
-
-static gboolean on_vec_icon_draw(GtkWidget *da, cairo_t *cr, gpointer data) {
-    VecIconKind kind = (VecIconKind)GPOINTER_TO_INT(data);
-    int w = gtk_widget_get_allocated_width(da);
-    int h = gtk_widget_get_allocated_height(da);
-    double sz = (double)(w < h ? w : h);
-    if (sz < 4.0) return FALSE;
-
-    GdkRGBA fg = { 0.92, 0.95, 0.98, 1.0 };
-    GtkStyleContext *sc = gtk_widget_get_style_context(da);
-    if (sc) gtk_style_context_get_color(sc, gtk_style_context_get_state(sc), &fg);
-    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha);
-
-    cairo_scale(cr, sz / 24.0, sz / 24.0);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-
-    if (kind == VEC_AIRPLANE) {
-        /* Crisp One UI Airplane Silhouette */
-        cairo_move_to(cr, 21.0, 16.0);
-        cairo_line_to(cr, 21.0, 14.0);
-        cairo_line_to(cr, 13.5,  9.2);
-        cairo_line_to(cr, 13.5,  3.5);
-        cairo_arc(cr, 12.0, 3.5, 1.5, 0.0, -3.14159265);
-        cairo_line_to(cr, 10.5,  9.2);
-        cairo_line_to(cr,  3.0, 14.0);
-        cairo_line_to(cr,  3.0, 16.0);
-        cairo_line_to(cr, 10.5, 13.6);
-        cairo_line_to(cr, 10.5, 19.0);
-        cairo_line_to(cr,  8.5, 20.5);
-        cairo_line_to(cr,  8.5, 22.0);
-        cairo_line_to(cr, 12.0, 21.0);
-        cairo_line_to(cr, 15.5, 22.0);
-        cairo_line_to(cr, 15.5, 20.5);
-        cairo_line_to(cr, 13.5, 19.0);
-        cairo_line_to(cr, 13.5, 13.6);
-        cairo_close_path(cr);
-        cairo_fill(cr);
-    } else if (kind == VEC_THEMES) {
-        /* Crisp Paint Palette Icon for Themes */
-        cairo_set_line_width(cr, 2.0);
-        cairo_arc(cr, 12.0, 12.0, 9.0, 0.55, 5.75);
-        cairo_line_to(cr, 15.8, 14.5);
-        cairo_arc_negative(cr, 16.2, 16.8, 2.3, -1.5, 1.5);
-        cairo_close_path(cr);
-        cairo_stroke(cr);
-        const double pts[3][2] = { {8.2, 10.5}, {11.6, 7.6}, {15.8, 9.2} };
-        for (int i = 0; i < 3; i++) {
-            cairo_new_sub_path(cr);
-            cairo_arc(cr, pts[i][0], pts[i][1], 1.45, 0.0, 6.2831853);
-            cairo_fill(cr);
-        }
-    } else if (kind == VEC_DESKTOP) {
-        /* Crisp Monitor + Bottom Taskbar Dock Icon for Desktop & Taskbar */
-        cairo_set_line_width(cr, 2.0);
-        cairo_rectangle(cr, 2.8, 4.0, 18.4, 13.0);
-        cairo_stroke(cr);
-        cairo_rectangle(cr, 4.5, 13.2, 15.0, 2.2);
-        cairo_fill(cr);
-        cairo_move_to(cr, 12.0, 17.0);
-        cairo_line_to(cr, 12.0, 20.2);
-        cairo_move_to(cr, 8.0, 20.2);
-        cairo_line_to(cr, 16.0, 20.2);
-        cairo_stroke(cr);
-    } else if (kind == VEC_WALLPAPER) {
-        /* Crisp Framed Mountain/Sun Wallpaper Icon */
-        cairo_set_line_width(cr, 2.0);
-        cairo_rectangle(cr, 3.0, 4.5, 18.0, 15.0);
-        cairo_stroke(cr);
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, 8.5, 9.0, 1.6, 0.0, 6.2831853);
-        cairo_fill(cr);
-        cairo_move_to(cr, 4.2, 17.8);
-        cairo_line_to(cr, 9.5, 12.5);
-        cairo_line_to(cr, 13.0, 15.8);
-        cairo_line_to(cr, 16.2, 12.0);
-        cairo_line_to(cr, 19.8, 17.8);
-        cairo_close_path(cr);
-        cairo_fill(cr);
-    } else if (kind == VEC_HOTSPOT) {
-        /* Crisp Hotspot Broadcast Icon */
-        cairo_set_line_width(cr, 2.0);
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, 12.0, 12.0, 2.0, 0.0, 6.2831853);
-        cairo_fill(cr);
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, 12.0, 12.0, 5.2, -2.4, -0.74);
-        cairo_stroke(cr);
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, 12.0, 12.0, 5.2,  0.74,  2.4);
-        cairo_stroke(cr);
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, 12.0, 12.0, 8.8, -2.4, -0.74);
-        cairo_stroke(cr);
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, 12.0, 12.0, 8.8,  0.74,  2.4);
-        cairo_stroke(cr);
+static GtkIconTheme *get_adwaita_fallback_theme(void) {
+    static GtkIconTheme *adw = NULL;
+    if (!adw) {
+        adw = gtk_icon_theme_new();
+        gtk_icon_theme_set_custom_theme(adw, "Adwaita");
     }
-    return FALSE;
+    return adw;
 }
 
-static GtkWidget *make_vector_icon(VecIconKind kind, int px) {
-    GtkWidget *da = gtk_drawing_area_new();
-    gtk_widget_set_size_request(da, px, px);
-    gtk_widget_set_halign(da, GTK_ALIGN_CENTER);
-    gtk_widget_set_valign(da, GTK_ALIGN_CENTER);
-    g_signal_connect(da, "draw", G_CALLBACK(on_vec_icon_draw), GINT_TO_POINTER((int)kind));
-    return da;
+static GtkWidget *try_load_named_icon(const char *cand, int px, bool badge_white) {
+    if (!cand || !cand[0]) return NULL;
+
+    /* 1. Try active icon family first (live dark/light recoloring via GTK3) */
+    GtkIconTheme *def_th = gtk_icon_theme_get_default();
+    if (def_th && gtk_icon_theme_has_icon(def_th, cand)) {
+        GtkWidget *img = gtk_image_new_from_icon_name(cand, GTK_ICON_SIZE_MENU);
+        gtk_image_set_pixel_size(GTK_IMAGE(img), px);
+        return img;
+    }
+
+    /* 2. Fallback to official system Adwaita icon family (works even with Tango or custom .zip packs) */
+    GtkIconTheme *adw = get_adwaita_fallback_theme();
+    if (adw && gtk_icon_theme_has_icon(adw, cand)) {
+        GtkIconInfo *info = gtk_icon_theme_lookup_icon(adw, cand, px, GTK_ICON_LOOKUP_FORCE_SIZE);
+        if (info) {
+            GdkPixbuf *pb = NULL;
+            if (g_str_has_suffix(cand, "-symbolic")) {
+                GdkRGBA fg = badge_white
+                    ? (GdkRGBA){ 1.0, 1.0, 1.0, 1.0 }
+                    : (GdkRGBA){ 0.62, 0.69, 0.78, 1.0 };
+                pb = gtk_icon_info_load_symbolic(info, &fg, NULL, NULL, NULL, NULL, NULL);
+            } else {
+                pb = gtk_icon_info_load_icon(info, NULL);
+            }
+            g_object_unref(info);
+            if (pb) {
+                GtkWidget *img = gtk_image_new_from_pixbuf(pb);
+                g_object_unref(pb);
+                return img;
+            }
+        }
+    }
+    return NULL;
 }
 
-GtkWidget *hs_make_icon(const char *name, int px) {
+static GtkWidget *hs_make_icon_internal(const char *name, int px, bool badge_white) {
     if (!name || !name[0]) return make_transparent_icon_slot(px);
-
-    /* Built-in guaranteed crisp adaptive vector icons (works in Light/Dark & white sidebar circles!) */
-    if (strcasestr(name, "airplane") != NULL) return make_vector_icon(VEC_AIRPLANE, px);
-    if (strcmp(name, "preferences-desktop-theme-symbolic") == 0) return make_vector_icon(VEC_THEMES, px);
-    if (strcmp(name, "preferences-desktop-symbolic") == 0) return make_vector_icon(VEC_DESKTOP, px);
 
     if (name[0] == '/' && access(name, R_OK) == 0) {
         GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(name, px, px, TRUE, NULL);
@@ -231,30 +154,38 @@ GtkWidget *hs_make_icon(const char *name, int px) {
         }
     }
 
-    GtkIconTheme *ith = gtk_icon_theme_get_default();
-    if (ith && gtk_icon_theme_has_icon(ith, name)) {
-        GtkWidget *img = gtk_image_new_from_icon_name(name, GTK_ICON_SIZE_MENU);
-        gtk_image_set_pixel_size(GTK_IMAGE(img), px);
-        return img;
+    GtkWidget *w = try_load_named_icon(name, px, badge_white);
+    if (w) return w;
+
+    /* Official Adwaita / Freedesktop symbolic aliases */
+    if (strcmp(name, "preferences-desktop-appearance-symbolic") == 0 ||
+        strcmp(name, "preferences-desktop-appearance-symbolic") == 0) {
+        const char *cands[3] = { "preferences-desktop-appearance-symbolic", "applications-graphics-symbolic", "color-select-symbolic" };
+        for (int i = 0; i < 3; i++) { w = try_load_named_icon(cands[i], px, badge_white); if (w) return w; }
+    } else if (strcmp(name, "computer-symbolic") == 0 ||
+               strcmp(name, "user-desktop-symbolic") == 0) {
+        const char *cands[3] = { "computer-symbolic", "user-desktop-symbolic", "preferences-desktop-display-symbolic" };
+        for (int i = 0; i < 3; i++) { w = try_load_named_icon(cands[i], px, badge_white); if (w) return w; }
+    } else if (strcasestr(name, "airplane") != NULL) {
+        const char *cands[2] = { "airplane-mode-symbolic", "airplane-mode" };
+        for (int i = 0; i < 2; i++) { w = try_load_named_icon(cands[i], px, badge_white); if (w) return w; }
     }
 
-    if (strcasestr(name, "wallpaper") != NULL) return make_vector_icon(VEC_WALLPAPER, px);
-    if (strcasestr(name, "hotspot")   != NULL) return make_vector_icon(VEC_HOTSPOT, px);
-
-    /* Non-symbolic fallback for normal app icons */
+    /* Non-symbolic fallback for regular installed app icons */
     size_t nlen = strlen(name);
     if (nlen > 9 && strcmp(name + nlen - 9, "-symbolic") == 0) {
         char alt[160];
         snprintf(alt, sizeof(alt), "%.*s", (int)(nlen - 9), name);
-        if (ith && gtk_icon_theme_has_icon(ith, alt)) {
-            GtkWidget *img = gtk_image_new_from_icon_name(alt, GTK_ICON_SIZE_MENU);
-            gtk_image_set_pixel_size(GTK_IMAGE(img), px);
-            return img;
-        }
+        w = try_load_named_icon(alt, px, badge_white);
+        if (w) return w;
     }
 
-    /* Missing icon -> invisible transparent px*px spacer so text stays aligned with ZERO red-X! */
+    /* Truly missing icon -> clean transparent slot so text stays aligned with zero broken red-X */
     return make_transparent_icon_slot(px);
+}
+
+GtkWidget *hs_make_icon(const char *name, int px) {
+    return hs_make_icon_internal(name, px, false);
 }
 
 GtkWidget *hs_make_nav_badge_icon(const char *icon_name, const char *bg_css_class) {
@@ -264,7 +195,7 @@ GtkWidget *hs_make_nav_badge_icon(const char *icon_name, const char *bg_css_clas
     GtkStyleContext *sc = gtk_widget_get_style_context(box);
     gtk_style_context_add_class(sc, "hs-cat-dot");
     if (bg_css_class && bg_css_class[0]) gtk_style_context_add_class(sc, bg_css_class);
-    GtkWidget *ic = hs_make_icon(icon_name, 16);
+    GtkWidget *ic = hs_make_icon_internal(icon_name, 16, true);
     gtk_widget_set_halign(ic, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(ic, GTK_ALIGN_CENTER);
     gtk_box_pack_start(GTK_BOX(box), ic, TRUE, TRUE, 0);
@@ -1414,8 +1345,8 @@ int main(int argc, char **argv) {
     add_nav(&hs, "display",       "video-display-symbolic",                 "cat-lime",   "Display",             "Light/Dark, Brightness, Font, Timeout",  "display dark light brightness eye comfort font zoom timeout never screensaver", false, -1);
     add_nav(&hs, "power",         "battery-good-symbolic",                  "cat-green",  "Battery & Power",     "Power Mode & Power Management",          "battery power saving performance sleep", false, -1);
     add_nav(&hs, "wallpaper",     "preferences-desktop-wallpaper-symbolic", "cat-pink",   "Wallpaper and style", "Home/Lock Wallpapers & Colour Palette",  "wallpaper style color colour palette accent thunar dim", false, -1);
-    add_nav(&hs, "themes",        "preferences-desktop-theme-symbolic",     "cat-rose",   "Themes",              "Icons & Cursors (.zip Packs)",           "themes icons cursors tango zip", false, -1);
-    add_nav(&hs, "desktop",       "preferences-desktop-symbolic",           "cat-sky",    "Desktop & Taskbar",   "Desktop Icons, Dock & Shell Tint",       "desktop home screen taskbar start menu tint color lock peek", false, -1);
+    add_nav(&hs, "themes",        "preferences-desktop-appearance-symbolic",     "cat-rose",   "Themes",              "Icons & Cursors (.zip Packs)",           "themes icons cursors tango zip", false, -1);
+    add_nav(&hs, "desktop",       "computer-symbolic",           "cat-sky",    "Desktop & Taskbar",   "Desktop Icons, Dock & Shell Tint",       "desktop home screen taskbar start menu tint color lock peek", false, -1);
     add_sidebar_hr(&hs);
     add_nav(&hs, "apps",          "system-software-install-symbolic",       "cat-indigo", "Apps",                "Installed Apps, Default Apps & Updates", "apps applications uninstall update default open", false, -1);
     add_nav(&hs, "general",       "preferences-other-symbolic",             "cat-slate",  "General management",  "Language, Date & Time, Mouse, Reset",    "general language locale date time 24h mouse touchpad keyboard reset factory", false, -1);
