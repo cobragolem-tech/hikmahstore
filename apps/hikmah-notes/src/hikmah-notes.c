@@ -168,9 +168,10 @@ static void apply_css(NotesApp *app) {
         "#notes-win menubar > menuitem { padding: 3px 8px; color: %s; font-size: 12.5px; }\n"
         "#notes-win menubar > menuitem:hover { background-color: %s; color: #ffffff; }\n"
         "menu { background-color: %s; color: %s; border: 1px solid %s; padding: 2px 0; }\n"
-        "menu menuitem { padding: 3px 10px 3px 4px; margin: 0; color: %s; font-size: 12.5px; }\n"
+        "menu menuitem { min-height: 0; padding: 3px 8px 3px 2px; margin: 0; color: %s; font-size: 12.5px; }\n"
         "menu menuitem > box { spacing: 4px; margin: 0; padding: 0; }\n"
-        "menu menuitem check, menu menuitem radio { min-width: 12px; min-height: 12px; margin: 0 2px 0 0; padding: 0; }\n"
+        "menu menuitem check, menu menuitem radio { min-width: 12px; min-height: 12px; margin: 0 4px 0 0; padding: 0; }\n"
+        "menu menuitem:not(:has(check)):not(:has(radio)) > box { margin-left: 16px; }\n"
         "menu menuitem:hover { background-color: %s; color: #ffffff; }\n"
         "menu menuitem:disabled { opacity: 0.45; }\n"
         "menu separator { background-color: %s; min-height: 1px; margin: 3px 8px; }\n"
@@ -789,7 +790,7 @@ static void on_help_about(GtkMenuItem *mi, gpointer data) {
     NotesApp *app = (NotesApp *)data;
     GtkWidget *dlg = gtk_message_dialog_new(GTK_WINDOW(app->win), GTK_DIALOG_MODAL,
         GTK_MESSAGE_INFO, GTK_BUTTONS_OK,
-        "Notes (hikmah-notes v%s)\n\nClassic Windows 10 style Text & Code Editor for Hikmah OS 2.0 (Zahida)\nCobra Golem Tech", HN_VER);
+        "Notes (v2.0.0) classic Text & Code Editor for Hikmah OS Build by CObra Golem tech");
     gtk_dialog_run(GTK_DIALOG(dlg));
     gtk_widget_destroy(dlg);
 }
