@@ -19,7 +19,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define HC_VER            "1.0.0"
+#define HC_VER            "1.1.0"
 #define MAX_EXPR_LEN      1024
 #define MAX_HIST_ITEMS    60
 #define DEFAULT_ACCENT    "#3b82f6"
@@ -65,6 +65,8 @@ typedef struct {
     GtkWidget *tb_bksp_btn;
     GtkWidget *tb_bksp_da;
 
+    GtkWidget *keypad_holder;
+    GtkWidget *std_grid;
     GtkWidget *sci_grid;
     GtkWidget *sci_rad_btn;
     GtkWidget *sci_inv_btn;
@@ -127,10 +129,12 @@ static void hc_apply_css(HikmahCalc *hc) {
     const char *fg       = dk ? "#f3f6fa" : "#15181e";
     const char *fg_sub   = dk ? "#8c96a5" : "#647080";
     const char *sep_col  = dk ? "#1f2329" : "#e2e6ed";
+    const char *bdr_col  = dk ? "#303642" : "#cfd7e3";
+    const char *menu_bg  = dk ? "#181b21" : "#ffffff";
     const char *sb_th    = dk ? "rgba(255,255,255,0.28)" : "rgba(20,25,35,0.28)";
     const char *clr_fg   = dk ? "#ee675c" : "#dc4c3e";
     const char *accent   = hc->accent_hex[0] ? hc->accent_hex : DEFAULT_ACCENT;
-    const char *rad_btn  = hc->sci_mode ? "24px" : "34px";
+    const char *rad_btn  = hc->sci_mode ? "25px" : "999px";
     const char *num_fsz  = hc->sci_mode ? "19px" : "23px";
     const char *op_fsz   = hc->sci_mode ? "21px" : "25px";
 
@@ -170,6 +174,12 @@ static void hc_apply_css(HikmahCalc *hc) {
         ".hc-conv-val { font-size: 26px; font-weight: 500; color: %s; }\n"
         ".hc-conv-val.active { color: %s; font-weight: 600; }\n"
         ".hc-conv-sym { font-size: 14px; font-weight: 600; color: %s; }\n"
+        "#hikmah-calc-win combobox button.combo { background-image: none; background-color: %s; color: %s; border: 1px solid %s; border-radius: 10px; padding: 5px 12px; font-size: 13.5px; font-weight: 600; box-shadow: none; }\n"
+        "#hikmah-calc-win combobox button.combo:hover { background-color: %s; border-color: %s; }\n"
+        "#hikmah-calc-win combobox cellview, #hikmah-calc-win combobox button.combo label, #hikmah-calc-win combobox arrow { color: %s; opacity: 1; }\n"
+        "#hikmah-calc-win menu { background-color: %s; color: %s; border: 1px solid %s; }\n"
+        "#hikmah-calc-win menu menuitem { color: %s; padding: 6px 12px; }\n"
+        "#hikmah-calc-win menu menuitem:hover { background-color: %s; color: #ffffff; }\n"
         "#hikmah-calc-win scrollbar { background-color: transparent; border: none; min-width: 5px; min-height: 5px; -GtkScrollbar-has-backward-stepper: 0; -GtkScrollbar-has-forward-stepper: 0; }\n"
         "#hikmah-calc-win scrollbar trough { background-color: transparent; border: none; }\n"
         "#hikmah-calc-win scrollbar slider { background-color: %s; border: none; border-radius: 3px; min-width: 4px; min-height: 4px; margin: 1px; }\n"
@@ -181,6 +191,7 @@ static void hc_apply_css(HikmahCalc *hc) {
         sci_bg, fg, btn_hov, accent,
         btn_bg, fg_sub, accent, fg_sub, btn_bg, fg, btn_hov,
         fg, fg_sub, btn_bg, accent, accent, btn_bg, fg, accent, fg_sub,
+        btn_bg, fg, bdr_col, btn_hov, accent, fg, menu_bg, fg, bdr_col, fg, accent,
         sb_th, accent
     );
 
@@ -676,13 +687,89 @@ static void on_sci_rad_clicked(GtkWidget *b, gpointer data) {
     hc_update_expr_display(hc);
 }
 
+static void hc_apply_window_mode(HikmahCalc *hc) {
+    if (!hc->win) return;
+    int wa_w = 1366, wa_h = 768;
+    GdkDisplay *disp = gdk_display_get_default();
+    if (disp) {
+        GdkMonitor *mon = gdk_display_get_primary_monitor(disp);
+        if (!mon) mon = gdk_display_get_monitor(disp, 0);
+        if (mon) {
+            GdkRectangle wa = {0, 0, 0, 0};
+            gdk_monitor_get_workarea(mon, &wa);
+            if (wa.width > 200)  wa_w = wa.width;
+            if (wa.height > 200) wa_h = wa.height;
+        }
+    }
+
+    if (hc->sci_mode) {
+        if (hc->sci_grid) {
+            gtk_widget_set_no_show_all(hc->sci_grid, FALSE);
+            gtk_widget_show_all(hc->sci_grid);
+            gtk_widget_set_size_request(hc->sci_grid, 278, -1);
+        }
+        if (hc->std_grid) {
+            gtk_widget_set_size_request(hc->std_grid, 374, -1);
+        }
+        if (hc->keypad_holder) {
+            gtk_widget_set_halign(hc->keypad_holder, GTK_ALIGN_CENTER);
+            gtk_widget_set_valign(hc->keypad_holder, GTK_ALIGN_CENTER);
+            gtk_widget_set_size_request(hc->keypad_holder, 662, 286);
+        }
+
+        int sw = (wa_w - 32 < 700) ? (wa_w - 32) : 700;
+        int sh = (wa_h - 48 < 480) ? (wa_h - 48) : 480;
+        if (sw < 620) sw = 620;
+        if (sh < 420) sh = 420;
+
+        GdkGeometry geom;
+        memset(&geom, 0, sizeof(geom));
+        geom.min_width  = 620;
+        geom.min_height = 420;
+        geom.max_width  = 32767;
+        geom.max_height = 32767;
+        gtk_window_set_geometry_hints(GTK_WINDOW(hc->win), NULL, &geom,
+                                      GDK_HINT_MIN_SIZE | GDK_HINT_MAX_SIZE);
+        gtk_window_resize(GTK_WINDOW(hc->win), sw, sh);
+    } else {
+        gtk_window_unmaximize(GTK_WINDOW(hc->win));
+        if (hc->sci_grid) {
+            gtk_widget_set_no_show_all(hc->sci_grid, TRUE);
+            gtk_widget_hide(hc->sci_grid);
+            gtk_widget_set_size_request(hc->sci_grid, -1, -1);
+        }
+        if (hc->std_grid) {
+            gtk_widget_set_size_request(hc->std_grid, -1, -1);
+        }
+        if (hc->keypad_holder) {
+            gtk_widget_set_halign(hc->keypad_holder, GTK_ALIGN_FILL);
+            gtk_widget_set_valign(hc->keypad_holder, GTK_ALIGN_FILL);
+            gtk_widget_set_size_request(hc->keypad_holder, -1, -1);
+        }
+
+        int pw = (wa_w - 24 < 356) ? (wa_w - 24) : 356;
+        int ph = (wa_h - 44 < 580) ? (wa_h - 44) : 580;
+        if (pw < 290) pw = 290;
+        if (ph < 460) ph = 460;
+
+        GdkGeometry geom;
+        memset(&geom, 0, sizeof(geom));
+        geom.min_width  = 290;
+        geom.min_height = 460;
+        geom.max_width  = pw;
+        geom.max_height = ph;
+        gtk_window_set_geometry_hints(GTK_WINDOW(hc->win), NULL, &geom,
+                                      GDK_HINT_MIN_SIZE | GDK_HINT_MAX_SIZE);
+        gtk_window_resize(GTK_WINDOW(hc->win), pw, ph);
+    }
+    hc_apply_css(hc);
+}
+
 static void on_tb_sci_clicked(GtkWidget *b, gpointer data) {
     (void)b;
     HikmahCalc *hc = (HikmahCalc *)data;
     hc->sci_mode = !hc->sci_mode;
-    if (hc->sci_mode) { gtk_widget_show(hc->sci_grid); gtk_window_resize(GTK_WINDOW(hc->win), 670, 455); }
-    else { gtk_widget_hide(hc->sci_grid); gtk_window_resize(GTK_WINDOW(hc->win), 360, 585); }
-    hc_apply_css(hc);
+    hc_apply_window_mode(hc);
 }
 
 /* ==================== UNIT CONVERTER (EXACT SAMSUNG ONE UI) ==================== */
@@ -804,9 +891,7 @@ static void on_tb_ruler_clicked(GtkWidget *b, gpointer data) {
     HikmahCalc *hc = (HikmahCalc *)data;
     if (hc->sci_mode) {
         hc->sci_mode = false;
-        gtk_widget_hide(hc->sci_grid);
-        gtk_window_resize(GTK_WINDOW(hc->win), 360, 585);
-        hc_apply_css(hc);
+        hc_apply_window_mode(hc);
     }
     hc_refresh_conv_ui(hc);
     gtk_stack_set_visible_child_name(GTK_STACK(hc->root_stack), "converter");
@@ -932,15 +1017,16 @@ static GtkWidget *build_calc_page(HikmahCalc *hc) {
     gtk_style_context_add_class(gtk_widget_get_style_context(sep), "hc-sep");
     gtk_box_pack_start(GTK_BOX(root), sep, FALSE, FALSE, 0);
 
-    GtkWidget *body = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_box_pack_start(GTK_BOX(root), body, TRUE, TRUE, 4);
+    hc->keypad_holder = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_widget_set_hexpand(hc->keypad_holder, TRUE);
+    gtk_widget_set_vexpand(hc->keypad_holder, TRUE);
+    gtk_box_pack_start(GTK_BOX(root), hc->keypad_holder, TRUE, TRUE, 4);
 
     hc->sci_grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(hc->sci_grid), 8);
-    gtk_grid_set_column_spacing(GTK_GRID(hc->sci_grid), 8);
+    gtk_grid_set_column_spacing(GTK_GRID(hc->sci_grid), 10);
     gtk_grid_set_row_homogeneous(GTK_GRID(hc->sci_grid), TRUE);
     gtk_grid_set_column_homogeneous(GTK_GRID(hc->sci_grid), TRUE);
-    gtk_widget_set_no_show_all(hc->sci_grid, TRUE);
 
     hc->sci_inv_btn = gtk_button_new_with_label("\xE2\x87\x84");
     gtk_widget_set_can_focus(hc->sci_inv_btn, FALSE);
@@ -984,11 +1070,17 @@ static GtkWidget *build_calc_page(HikmahCalc *hc) {
     }
     hc_sync_sci_labels(hc);
     gtk_widget_show_all(hc->sci_grid);
+    gtk_widget_set_no_show_all(hc->sci_grid, TRUE);
     gtk_widget_hide(hc->sci_grid);
-    gtk_box_pack_start(GTK_BOX(body), hc->sci_grid, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(hc->keypad_holder), hc->sci_grid, FALSE, FALSE, 0);
 
-    GtkWidget *std_split = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_box_pack_start(GTK_BOX(body), std_split, TRUE, TRUE, 0);
+    hc->std_grid = gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(hc->std_grid), 10);
+    gtk_grid_set_column_homogeneous(GTK_GRID(hc->std_grid), TRUE);
+    gtk_grid_set_row_homogeneous(GTK_GRID(hc->std_grid), TRUE);
+    gtk_widget_set_hexpand(hc->std_grid, TRUE);
+    gtk_widget_set_vexpand(hc->std_grid, TRUE);
+    gtk_box_pack_start(GTK_BOX(hc->keypad_holder), hc->std_grid, TRUE, TRUE, 0);
 
     hc->left3_stack = gtk_stack_new();
     gtk_stack_set_transition_type(GTK_STACK(hc->left3_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
@@ -1034,19 +1126,23 @@ static GtkWidget *build_calc_page(HikmahCalc *hc) {
 
     gtk_stack_add_named(GTK_STACK(hc->left3_stack), kp3,       "keypad");
     gtk_stack_add_named(GTK_STACK(hc->left3_stack), hist_pane, "history");
-    gtk_box_pack_start(GTK_BOX(std_split), hc->left3_stack, TRUE, TRUE, 0);
+    gtk_widget_set_hexpand(hc->left3_stack, TRUE);
+    gtk_widget_set_vexpand(hc->left3_stack, TRUE);
+    gtk_grid_attach(GTK_GRID(hc->std_grid), hc->left3_stack, 0, 0, 3, 1);
 
     GtkWidget *op_col = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(op_col), 10);
     gtk_grid_set_row_homogeneous(GTK_GRID(op_col), TRUE);
     gtk_grid_set_column_homogeneous(GTK_GRID(op_col), TRUE);
+    gtk_widget_set_hexpand(op_col, TRUE);
+    gtk_widget_set_vexpand(op_col, TRUE);
     const char *ops[5] = { "\xC3\xB7", "\xC3\x97", "\xE2\x88\x92", "+", "=" };
     for (int r = 0; r < 5; r++) {
         gtk_grid_attach(GTK_GRID(op_col),
             make_key_btn(hc, ops[r], ops[r], r == 4 ? "hc-key-eq" : "hc-key-op"),
             0, r, 1, 1);
     }
-    gtk_box_pack_end(GTK_BOX(std_split), op_col, FALSE, FALSE, 0);
+    gtk_grid_attach(GTK_GRID(hc->std_grid), op_col, 3, 0, 1, 1);
 
     return root;
 }
@@ -1193,9 +1289,8 @@ int main(int argc, char **argv) {
     gtk_stack_add_named(GTK_STACK(hc.root_stack), build_converter_page(&hc), "converter");
     gtk_container_add(GTK_CONTAINER(hc.win), hc.root_stack);
 
-    hc_apply_css(&hc);
     gtk_widget_show_all(hc.win);
-    gtk_widget_hide(hc.sci_grid);
+    hc_apply_window_mode(&hc);
     g_timeout_add(600, on_theme_poll, &hc);
 
     gtk_main();
