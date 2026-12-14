@@ -29,7 +29,7 @@
 #define DEFAULT_ACCENT       "#3b82f6"
 #define HIKMAH_OS_VER        "2.0 (Zahida)"
 #define HIKMAH_SHELL_VER     "2.8.6"
-#define HIKMAH_SET_VER       "2.0.0"
+#define HIKMAH_SET_VER       "2.1.2"
 
 #define MAX_XFCE_MODS        32
 #define MAX_NAV_ITEMS        64
@@ -83,8 +83,13 @@ typedef struct {
 typedef struct {
     char user_name[64];
     char home_dir[512];
-    char os_pretty[96];
+    char os_id[64];
+    char os_name[96];
+    char os_pretty[128];
+    char os_version[96];
+    char os_logo[128];
     char debian_ver[64];
+    int theme_ping_pong;
 
     bool dark_theme;
     char accent_color[16];
@@ -134,6 +139,9 @@ typedef struct {
     GtkWidget *content_split;
     GtkWidget *sidebar_wrap;
     GtkWidget *search_entry;
+    GtkWidget *search_clear_btn;
+    GtkWidget *hr_rows[16];
+    int hr_count;
     GtkWidget *nav_list;
     GtkWidget *right_wrap;
     GtkWidget *page_stack;
@@ -201,8 +209,9 @@ typedef struct {
     GtkWidget *disp_saver_sub;
     GtkWidget *disp_font_sub;
     GtkWidget *font_fam_combo;
-    GtkWidget *font_sz_scale;
-    GtkWidget *font_sz_lbl;
+    GtkWidget *font_step_btns[5];
+    GtkWidget *font_cnt_lbl;
+    GtkWidget *pal_btns[6];
     GtkWidget *wall_home_lbl;
     GtkWidget *wall_lock_lbl;
     GtkWidget *wall_style_combo;
@@ -225,7 +234,10 @@ typedef struct {
     int gui_app_count;
     int sel_gui_app;
     GtkWidget *apps_search_entry;
+    GtkWidget *apps_refresh_btn;
+    GtkWidget *apps_spinner;
     GtkWidget *apps_upd_status_lbl;
+    bool apps_checking;
     GtkWidget *apps_list_box;
     GtkWidget *app_info_icon;
     GtkWidget *app_info_name;
@@ -243,6 +255,10 @@ typedef struct {
     GtkWidget *def_fm_combo;
     GtkWidget *def_term_combo;
     GtkWidget *def_editor_combo;
+    char def_br_ids[24][128]; int def_br_cnt;
+    char def_fm_ids[24][128]; int def_fm_cnt;
+    char def_tm_ids[24][128]; int def_tm_cnt;
+    char def_ed_ids[24][128]; int def_ed_cnt;
 
     GtkWidget *gen_stack;
     GtkWidget *about_stack;
@@ -256,6 +272,11 @@ typedef struct {
     GtkWidget *lang_app_combo;
     GtkWidget *lang_app_loc_combo;
     GtkWidget *upd_status_lbl;
+    GtkWidget *upd_spinner;
+    GtkWidget *upd_check_btn;
+    GtkWidget *upd_install_btn;
+    bool upd_checking;
+    GtkWidget *pwr_mode_btns[3];
     GtkWidget *privacy_status_lbl;
 
     bool updating_ui;
@@ -282,6 +303,7 @@ GtkWidget *hs_make_card(void);
 void hs_add_card_sep(GtkWidget *card);
 GtkWidget *hs_make_row_text(const char *title, const char *sub);
 GtkWidget *hs_make_switch_row(const char *title, const char *sub, bool active, GCallback cb, gpointer data);
+GtkWidget *hs_make_icon_switch_row(const char *icon_name, const char *title, const char *sub, bool active, GCallback cb, gpointer data);
 GtkWidget *hs_make_drill_row(const char *icon_name, const char *title, const char *sub, GtkWidget **out_sub_lbl, GCallback cb, gpointer data);
 GtkWidget *hs_make_icon(const char *name, int px);
 GtkWidget *hs_make_nav_badge_icon(const char *icon_name, const char *bg_css_class);
@@ -293,6 +315,8 @@ GtkWidget *hs_build_sound_page(HikmahSettings *hs);
 GtkWidget *hs_build_notifications_page(HikmahSettings *hs);
 GtkWidget *hs_build_display_page(HikmahSettings *hs);
 GtkWidget *hs_build_wallpaper_page(HikmahSettings *hs);
+void hs_wallpaper_on_enter(HikmahSettings *hs);
+void hs_palette_refresh_ui(HikmahSettings *hs);
 GtkWidget *hs_build_themes_page(HikmahSettings *hs);
 void hs_refresh_icon_and_cursor_lists(HikmahSettings *hs);
 GtkWidget *hs_build_desktop_page(HikmahSettings *hs);
@@ -302,6 +326,7 @@ void hs_apps_on_enter(HikmahSettings *hs);
 
 GtkWidget *hs_build_power_page(HikmahSettings *hs);
 void hs_activate_power_embed(HikmahSettings *hs);
+void hs_power_refresh_ui(HikmahSettings *hs);
 GtkWidget *hs_build_general_page(HikmahSettings *hs);
 GtkWidget *hs_build_advanced_page(HikmahSettings *hs);
 GtkWidget *hs_build_accounts_page(HikmahSettings *hs);

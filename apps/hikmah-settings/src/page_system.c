@@ -8,6 +8,15 @@
 #include "hikmah-settings.h"
 
 /* ==================== 1. POWER & BATTERY (POWER MODE + EMBEDDED XFCE POWER MANAGER) ==================== */
+void hs_power_refresh_ui(HikmahSettings *hs) {
+    for (int i = 0; i < 3; i++) {
+        if (!hs->pwr_mode_btns[i]) continue;
+        GtkStyleContext *sc = gtk_widget_get_style_context(hs->pwr_mode_btns[i]);
+        if (hs->power_mode == i) gtk_style_context_add_class(sc, "primary");
+        else gtk_style_context_remove_class(sc, "primary");
+    }
+}
+
 static void on_pwr_mode_btn(GtkWidget *b, gpointer d) {
     HikmahSettings *hs = (HikmahSettings *)d;
     int m = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "pmode"));
@@ -17,11 +26,11 @@ static void on_pwr_mode_btn(GtkWidget *b, gpointer d) {
     snprintf(cmd, sizeof(cmd), "sudo -n /usr/bin/hikmah-powermode %s 2>/dev/null || true", arg);
     hs_spawn_bg(cmd);
     hs_save_and_enforce(hs);
-    hs_show_alert(hs, GTK_MESSAGE_INFO, "Power Mode Updated",
-                  m == 0 ? "Switched to Power Saving mode." : (m == 2 ? "Switched to Performance Power Mode." : "Switched to Normal balanced mode."));
+    hs_power_refresh_ui(hs);
 }
 
 void hs_activate_power_embed(HikmahSettings *hs) {
+    hs_power_refresh_ui(hs);
     if (hs->idx_power >= 0 && hs->pwr_xfce_wrap) {
         hs_spawn_xfce_into_box(hs, hs->idx_power, hs->pwr_xfce_wrap, &hs->pwr_cur_socket, &hs->pwr_child_pid);
     }
@@ -45,16 +54,18 @@ GtkWidget *hs_build_power_page(HikmahSettings *hs) {
         gtk_style_context_add_class(gtk_widget_get_style_context(b), "hs-btn");
         g_object_set_data(G_OBJECT(b), "pmode", GINT_TO_POINTER(i));
         g_signal_connect(b, "clicked", G_CALLBACK(on_pwr_mode_btn), hs);
+        hs->pwr_mode_btns[i] = b;
         gtk_box_pack_start(GTK_BOX(prow), b, TRUE, TRUE, 0);
     }
     gtk_box_pack_start(GTK_BOX(c1), prow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), c1, FALSE, FALSE, 0);
 
     if (hs->idx_power >= 0) {
-        gtk_box_pack_start(GTK_BOX(root), hs_make_group_lbl("Power Management (Official XFCE)"), FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(root), hs_make_group_lbl("Power Management"), FALSE, FALSE, 0);
         hs->pwr_xfce_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_box_pack_start(GTK_BOX(root), hs->pwr_xfce_wrap, TRUE, TRUE, 0);
     }
+    hs_power_refresh_ui(hs);
     return root;
 }
 
@@ -452,17 +463,81 @@ GtkWidget *hs_build_accounts_page(HikmahSettings *hs) {
     return page;
 }
 
-/* ==================== 5. SOFTWARE UPDATE ==================== */
+/* ==================== 5. SOFTWARE UPDATE (ASYNC SPINNER + EXACT APT MATCH + GREEN UP-TO-DATE!) ==================== */
+typedef struct { HikmahSettings *hs; int count; } SysUpdRes;
+
+static gboolean sys_upd_done_idle(gpointer data) {
+    SysUpdRes *res = (SysUpdRes *)data;
+    HikmahSettings *hs = res->hs;
+    int n = res->count;
+    g_free(res);
+
+    hs->upd_checking = false;
+    if (hs->upd_spinner) {
+        gtk_spinner_stop(GTK_SPINNER(hs->upd_spinner));
+        gtk_widget_hide(hs->upd_spinner);
+    }
+    if (hs->upd_check_btn) {
+        gtk_widget_set_sensitive(hs->upd_check_btn, TRUE);
+        gtk_button_set_label(GTK_BUTTON(hs->upd_check_btn), "Check Updates");
+    }
+    if (hs->upd_status_lbl) {
+        GtkStyleContext *sc = gtk_widget_get_style_context(hs->upd_status_lbl);
+        if (n > 0) {
+            char msg[160];
+            gtk_style_context_remove_class(sc, "hs-ok-lbl");
+            snprintf(msg, sizeof(msg), "%d update%s available for %s", n, n == 1 ? "" : "s", hs->os_name);
+            gtk_label_set_text(GTK_LABEL(hs->upd_status_lbl), msg);
+            if (hs->upd_install_btn) gtk_widget_show(hs->upd_install_btn);
+        } else {
+            gtk_style_context_add_class(sc, "hs-ok-lbl");
+            gtk_label_set_text(GTK_LABEL(hs->upd_status_lbl), "You are up to date");
+            if (hs->upd_install_btn) gtk_widget_hide(hs->upd_install_btn);
+        }
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static gpointer sys_upd_worker(gpointer data) {
+    HikmahSettings *hs = (HikmahSettings *)data;
+    char cnt_s[32] = "";
+    hs_run_capture(
+        "(sudo -n apt-get update -qq 2>/dev/null || true); "
+        "apt-get -s --with-new-pkgs upgrade 2>/dev/null | grep -c '^Inst ' || true",
+        cnt_s, sizeof(cnt_s));
+    SysUpdRes *res = g_new0(SysUpdRes, 1);
+    res->hs = hs;
+    res->count = atoi(cnt_s);
+    g_idle_add(sys_upd_done_idle, res);
+    return NULL;
+}
+
 static void on_chk_upd(GtkWidget *b, gpointer d) {
     (void)b;
     HikmahSettings *hs = (HikmahSettings *)d;
-    if (hs->upd_status_lbl) gtk_label_set_text(GTK_LABEL(hs->upd_status_lbl), "Checking updates in terminal...");
-    hs_spawn_bg("x-terminal-emulator -e sh -c 'sudo apt-get update && apt list --upgradable; echo; read -p \"Press Enter...\" _'");
+    if (hs->upd_checking) return;
+    hs->upd_checking = true;
+    if (hs->upd_install_btn) gtk_widget_hide(hs->upd_install_btn);
+    if (hs->upd_check_btn) {
+        gtk_widget_set_sensitive(hs->upd_check_btn, FALSE);
+        gtk_button_set_label(GTK_BUTTON(hs->upd_check_btn), "Checking...");
+    }
+    if (hs->upd_status_lbl) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(hs->upd_status_lbl), "hs-ok-lbl");
+        gtk_label_set_text(GTK_LABEL(hs->upd_status_lbl), "Checking for system updates...");
+    }
+    if (hs->upd_spinner) {
+        gtk_widget_show(hs->upd_spinner);
+        gtk_spinner_start(GTK_SPINNER(hs->upd_spinner));
+    }
+    g_thread_unref(g_thread_new("sys-upd", sys_upd_worker, hs));
 }
+
 static void on_inst_upd(GtkWidget *b, gpointer d) {
     (void)b; (void)d;
-    hs_spawn_bg("x-terminal-emulator -e sh -c 'sudo apt-get update && sudo apt-get upgrade -y; echo; read -p \"All updates installed! Press Enter...\" _'");
+    hs_spawn_bg("x-terminal-emulator -e sh -c 'sudo apt-get update && sudo apt-get --with-new-pkgs upgrade -y; echo; read -p \"All updates installed! Press Enter...\" _'");
 }
+
 static void on_rst_shell(GtkWidget *b, gpointer d) {
     (void)b; (void)d;
     hs_spawn_bg("pkill -x hikmah-taskbar 2>/dev/null || true; sleep 0.3; nohup /usr/bin/hikmah-taskbar >/tmp/hikmah-taskbar.log 2>&1 &");
@@ -470,28 +545,39 @@ static void on_rst_shell(GtkWidget *b, gpointer d) {
 
 GtkWidget *hs_build_updates_page(HikmahSettings *hs) {
     GtkWidget *inner = NULL;
-    GtkWidget *page = hs_wrap_page("Software update", "Hikmah OS & Debian APT System Updates", &inner);
+    char sub[160];
+    snprintf(sub, sizeof(sub), "%s System Updates", hs->os_name[0] ? hs->os_name : "System");
+    GtkWidget *page = hs_wrap_page("Software update", sub, &inner);
 
     GtkWidget *c1 = hs_make_card();
-    hs->upd_status_lbl = gtk_label_new("Hikmah Shell " HIKMAH_SHELL_VER " • Settings " HIKMAH_SET_VER);
+    GtkWidget *srow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    hs->upd_spinner = gtk_spinner_new();
+    gtk_widget_set_no_show_all(hs->upd_spinner, TRUE);
+    char init_st[192];
+    snprintf(init_st, sizeof(init_st), "%s  •  Click Check Updates to fetch latest packages", hs->os_pretty);
+    hs->upd_status_lbl = gtk_label_new(init_st);
     gtk_label_set_xalign(GTK_LABEL(hs->upd_status_lbl), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(hs->upd_status_lbl), "hs-row-title");
-    gtk_box_pack_start(GTK_BOX(c1), hs->upd_status_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(srow), hs->upd_spinner, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(srow), hs->upd_status_lbl, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(c1), srow, FALSE, FALSE, 0);
     hs_add_card_sep(c1);
 
     GtkWidget *brow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    GtkWidget *b1 = gtk_button_new_with_label("Check Updates");
-    GtkWidget *b2 = gtk_button_new_with_label("Download & Install");
+    hs->upd_check_btn = gtk_button_new_with_label("Check Updates");
+    hs->upd_install_btn = gtk_button_new_with_label("Download & Install");
+    gtk_widget_set_no_show_all(hs->upd_install_btn, TRUE);
     GtkWidget *b3 = gtk_button_new_with_label("Restart Shell");
-    gtk_style_context_add_class(gtk_widget_get_style_context(b1), "hs-btn");
-    gtk_style_context_add_class(gtk_widget_get_style_context(b2), "hs-btn");
-    gtk_style_context_add_class(gtk_widget_get_style_context(b2), "primary");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->upd_check_btn), "hs-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->upd_check_btn), "primary");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->upd_install_btn), "hs-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->upd_install_btn), "primary");
     gtk_style_context_add_class(gtk_widget_get_style_context(b3), "hs-btn");
-    g_signal_connect(b1, "clicked", G_CALLBACK(on_chk_upd),   hs);
-    g_signal_connect(b2, "clicked", G_CALLBACK(on_inst_upd),  hs);
+    g_signal_connect(hs->upd_check_btn,   "clicked", G_CALLBACK(on_chk_upd),   hs);
+    g_signal_connect(hs->upd_install_btn, "clicked", G_CALLBACK(on_inst_upd),  hs);
     g_signal_connect(b3, "clicked", G_CALLBACK(on_rst_shell), hs);
-    gtk_box_pack_start(GTK_BOX(brow), b1, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(brow), b2, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(brow), hs->upd_check_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(brow), hs->upd_install_btn, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(brow),   b3, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(c1), brow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
@@ -551,14 +637,31 @@ GtkWidget *hs_build_about_page(HikmahSettings *hs) {
     GtkWidget *inner = NULL;
     GtkWidget *main_pg = hs_wrap_page("About PC", "Device Status, Storage & Software Information", &inner);
 
-    /* Hero Card */
+    /* Hero Card — Dynamically loads real OS logo & name from /etc/os-release! */
     GtkWidget *ch = hs_make_card();
     GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
-    if (access(START_ICON_PATH, R_OK) == 0) {
-        GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(START_ICON_PATH, 50, 50, TRUE, NULL);
-        if (pb) { gtk_box_pack_start(GTK_BOX(top), gtk_image_new_from_pixbuf(pb), FALSE, FALSE, 0); g_object_unref(pb); }
+    GtkWidget *logo_img = NULL;
+    if (strcasecmp(hs->os_id, "hikmah") == 0 && access(START_ICON_PATH, R_OK) == 0) {
+        GdkPixbuf *lpb = gdk_pixbuf_new_from_file_at_scale(START_ICON_PATH, 48, 48, TRUE, NULL);
+        if (lpb) { logo_img = gtk_image_new_from_pixbuf(lpb); g_object_unref(lpb); }
     }
-    gtk_box_pack_start(GTK_BOX(top), hs_make_row_text(hs->os_pretty[0] ? hs->os_pretty : "Hikmah OS " HIKMAH_OS_VER, uts.nodename[0] ? uts.nodename : "hikmah-pc"), TRUE, TRUE, 0);
+    if (!logo_img) {
+        GtkIconTheme *ith = gtk_icon_theme_get_default();
+        const char *cands[5] = { hs->os_logo, "debian-logo", "distributor-logo-debian", "distributor-logo", "computer" };
+        for (int i = 0; i < 5; i++) {
+            if (cands[i] && cands[i][0] && ith && gtk_icon_theme_has_icon(ith, cands[i])) {
+                logo_img = hs_make_icon(cands[i], 48);
+                break;
+            }
+        }
+        if (!logo_img && access("/usr/share/pixmaps/debian-logo.png", R_OK) == 0) {
+            GdkPixbuf *lpb = gdk_pixbuf_new_from_file_at_scale("/usr/share/pixmaps/debian-logo.png", 48, 48, TRUE, NULL);
+            if (lpb) { logo_img = gtk_image_new_from_pixbuf(lpb); g_object_unref(lpb); }
+        }
+        if (!logo_img) logo_img = hs_make_icon("computer-symbolic", 48);
+    }
+    gtk_box_pack_start(GTK_BOX(top), logo_img, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(top), hs_make_row_text(hs->os_pretty[0] ? hs->os_pretty : "Linux", uts.nodename[0] ? uts.nodename : "desktop"), TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(ch), top, FALSE, FALSE, 0);
     hs_add_card_sep(ch);
     GtkWidget *pb = gtk_progress_bar_new();
@@ -579,9 +682,9 @@ GtkWidget *hs_build_about_page(HikmahSettings *hs) {
 
     /* One UI Drill-Down Card: Software Information + Legal */
     GtkWidget *cd = hs_make_card();
-    gtk_box_pack_start(GTK_BOX(cd), hs_make_drill_row("computer-symbolic", "Software information", "Hikmah OS version, Debian version, Kernel & Shell details", NULL, G_CALLBACK(about_open_sw), hs), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(cd), hs_make_drill_row("computer-symbolic", "Software information", "OS version, Kernel & Shell details", NULL, G_CALLBACK(about_open_sw), hs), FALSE, FALSE, 0);
     hs_add_card_sep(cd);
-    add_spec_kv(cd, "Legal information", "Built on Debian GNU/Linux & Free/Open-Source Software • Cobra Golem Tech", false);
+    add_spec_kv(cd, "Legal information", "Free and Open-Source Software • Linux Desktop", false);
     gtk_box_pack_start(GTK_BOX(inner), cd, FALSE, FALSE, 0);
 
     char *copy_buf = g_strdup_printf("OS: %s\nDebian: %s\nShell: %s\nKernel: %s\nCPU: %s\nRAM: %s\nStorage: %s\n",
@@ -592,20 +695,18 @@ GtkWidget *hs_build_about_page(HikmahSettings *hs) {
     g_signal_connect(cb, "clicked", G_CALLBACK(on_copy_specs), hs);
     gtk_box_pack_start(GTK_BOX(inner), cb, FALSE, FALSE, 4);
 
-    /* --- Sub-page: Software Information (Exact Samsung One UI Layout!) --- */
+    /* --- Sub-page: Software Information (Dynamic OS Metadata!) --- */
     GtkWidget *s_in = NULL;
     GtkWidget *sw_pg = hs_wrap_subpage("Software information", G_CALLBACK(about_go_main), hs, &s_in);
     GtkWidget *swc = hs_make_card();
-    add_spec_kv(swc, "Hikmah OS version",    HIKMAH_OS_VER, false);
-    add_spec_kv(swc, "Debian version",       hs->debian_ver[0] ? hs->debian_ver : "Debian GNU/Linux", true);
-    add_spec_kv(swc, "Hikmah Shell version", HIKMAH_SHELL_VER, true);
-    add_spec_kv(swc, "Settings app version", HIKMAH_SET_VER, true);
+    add_spec_kv(swc, "Operating system",     hs->os_pretty[0] ? hs->os_pretty : "Linux", false);
+    add_spec_kv(swc, "OS version",           hs->os_version[0] ? hs->os_version : "Unknown", true);
+    add_spec_kv(swc, "Shell version",        access("/usr/bin/hikmah-taskbar", X_OK) == 0 ? "Hikmah Shell " HIKMAH_SHELL_VER : "XFCE / X11 Desktop", true);
+    add_spec_kv(swc, "Settings version",     HIKMAH_SET_VER, true);
     char kfull[320];
     snprintf(kfull, sizeof(kfull), "%s\n%s", uts.release[0] ? uts.release : "Linux", uts.version);
     add_spec_kv(swc, "Kernel version",       kfull, true);
     add_spec_kv(swc, "Architecture",         uts.machine[0] ? uts.machine : "x86_64", true);
-    add_spec_kv(swc, "Desktop engine",       "Hikmah Shell • X11 / XFWM4 Compositor", true);
-    add_spec_kv(swc, "Build status",         "Development Snapshot (Pending Release Build Number)", true);
     gtk_box_pack_start(GTK_BOX(s_in), swc, FALSE, FALSE, 0);
 
     gtk_stack_add_named(GTK_STACK(hs->about_stack), main_pg, "main");

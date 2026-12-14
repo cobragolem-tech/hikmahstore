@@ -294,49 +294,177 @@ static void on_apps_search_changed(GtkEntry *e, gpointer d) {
     rebuild_apps_list_widgets((HikmahSettings *)d);
 }
 
+typedef struct { HikmahSettings *hs; int count; } AppsUpdRes;
+
+static gboolean apps_refresh_done_idle(gpointer data) {
+    AppsUpdRes *res = (AppsUpdRes *)data;
+    HikmahSettings *hs = res->hs;
+    int n = res->count;
+    g_free(res);
+
+    hs->apps_checking = false;
+    if (hs->apps_spinner) {
+        gtk_spinner_stop(GTK_SPINNER(hs->apps_spinner));
+        gtk_widget_hide(hs->apps_spinner);
+    }
+    if (hs->apps_refresh_btn) {
+        gtk_widget_set_sensitive(hs->apps_refresh_btn, TRUE);
+        gtk_button_set_label(GTK_BUTTON(hs->apps_refresh_btn), "↻ Refresh Updates");
+    }
+    if (hs->apps_upd_status_lbl) {
+        GtkStyleContext *sc = gtk_widget_get_style_context(hs->apps_upd_status_lbl);
+        char msg[128];
+        if (n > 0) {
+            gtk_style_context_remove_class(sc, "hs-ok-lbl");
+            snprintf(msg, sizeof(msg), "%d update%s available — open an app to update", n, n == 1 ? "" : "s");
+        } else {
+            gtk_style_context_add_class(sc, "hs-ok-lbl");
+            snprintf(msg, sizeof(msg), "All installed apps are up to date");
+        }
+        gtk_label_set_text(GTK_LABEL(hs->apps_upd_status_lbl), msg);
+    }
+    apps_scan_all(hs);
+    return G_SOURCE_REMOVE;
+}
+
+static gpointer apps_refresh_worker(gpointer data) {
+    HikmahSettings *hs = (HikmahSettings *)data;
+    char cnt_str[32] = "";
+    hs_run_capture(
+        "(sudo -n apt-get update -qq 2>/dev/null || true); "
+        "apt-get -s --with-new-pkgs upgrade 2>/dev/null | grep -c '^Inst ' || true",
+        cnt_str, sizeof(cnt_str));
+    AppsUpdRes *res = g_new0(AppsUpdRes, 1);
+    res->hs = hs;
+    res->count = atoi(cnt_str);
+    g_idle_add(apps_refresh_done_idle, res);
+    return NULL;
+}
+
 static void on_apps_refresh_apt(GtkWidget *b, gpointer d) {
     (void)b;
     HikmahSettings *hs = (HikmahSettings *)d;
-    if (hs->apps_upd_status_lbl) gtk_label_set_text(GTK_LABEL(hs->apps_upd_status_lbl), "Fetching APT updates...");
-    /* Run apt-get update in background (non-blocking) if passwordless sudo available, then check upgradable count */
-    char cnt_str[32] = "";
-    hs_run_capture("(sudo -n apt-get update -qq 2>/dev/null || true); apt list --upgradable 2>/dev/null | grep -c '/' || true", cnt_str, sizeof(cnt_str));
-    int n = atoi(cnt_str);
-    char msg[128];
-    if (n > 0) snprintf(msg, sizeof(msg), "%d package update%s available — open an app to update", n, n == 1 ? "" : "s");
-    else snprintf(msg, sizeof(msg), "All installed apps are up to date");
-    if (hs->apps_upd_status_lbl) gtk_label_set_text(GTK_LABEL(hs->apps_upd_status_lbl), msg);
-    apps_scan_all(hs);
+    if (hs->apps_checking) return;
+    hs->apps_checking = true;
+    if (hs->apps_refresh_btn) {
+        gtk_widget_set_sensitive(hs->apps_refresh_btn, FALSE);
+        gtk_button_set_label(GTK_BUTTON(hs->apps_refresh_btn), "Checking...");
+    }
+    if (hs->apps_upd_status_lbl) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(hs->apps_upd_status_lbl), "hs-ok-lbl");
+        gtk_label_set_text(GTK_LABEL(hs->apps_upd_status_lbl), "Checking for app updates...");
+    }
+    if (hs->apps_spinner) {
+        gtk_widget_show(hs->apps_spinner);
+        gtk_spinner_start(GTK_SPINNER(hs->apps_spinner));
+    }
+    g_thread_unref(g_thread_new("apps-upd", apps_refresh_worker, hs));
 }
 
-/* ==================== DEFAULT APPS SUB-PAGE ==================== */
+/* ==================== DYNAMIC INSTALLED DEFAULT APPS SUB-PAGE ==================== */
+static void populate_def_combo(HikmahSettings *hs, GtkWidget *combo, const char *cat_tok,
+                               char ids_out[24][128], int *cnt_out, const char *cur_desktop) {
+    if (!combo) return;
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(combo));
+    *cnt_out = 0;
+    int active = 0;
+
+    for (int i = 0; i < hs->gui_app_count && *cnt_out < 24; i++) {
+        GuiAppInfo *a = &hs->gui_apps[i];
+        bool match = (strcasestr(a->categories, cat_tok) != NULL);
+        if (!match && strcmp(cat_tok, "TerminalEmulator") == 0 &&
+            (strcasestr(a->id, "terminal") != NULL || strcasecmp(a->id, "markaz") == 0)) match = true;
+        if (!match) continue;
+
+        char did[160];
+        snprintf(did, sizeof(did), "%.120s.desktop", a->id);
+        snprintf(ids_out[*cnt_out], 128, "%.127s", did);
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo), a->name);
+        if (cur_desktop && cur_desktop[0] &&
+            (strcasecmp(did, cur_desktop) == 0 || strcasestr(cur_desktop, a->id) != NULL)) {
+            active = *cnt_out;
+        }
+        (*cnt_out)++;
+    }
+    if (*cnt_out == 0) {
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo), "None installed");
+        gtk_combo_box_set_active(GTK_COMBO_BOX(combo), 0);
+        gtk_widget_set_sensitive(combo, FALSE);
+    } else {
+        gtk_widget_set_sensitive(combo, TRUE);
+        gtk_combo_box_set_active(GTK_COMBO_BOX(combo), active);
+    }
+}
+
+static void refresh_default_apps_combos(HikmahSettings *hs) {
+    char cur_br[128] = "", cur_fm[128] = "", cur_ed[128] = "", cur_tm[128] = "";
+    hs_run_capture("xdg-settings get default-web-browser 2>/dev/null || true", cur_br, sizeof(cur_br));
+    hs_run_capture("xdg-mime query default inode/directory 2>/dev/null || true", cur_fm, sizeof(cur_fm));
+    hs_run_capture("xdg-mime query default text/plain 2>/dev/null || true", cur_ed, sizeof(cur_ed));
+    hs_run_capture("grep -E '^TerminalEmulator=' ~/.config/xfce4/helpers.rc 2>/dev/null | cut -d= -f2 || true", cur_tm, sizeof(cur_tm));
+
+    populate_def_combo(hs, hs->def_browser_combo, "WebBrowser",       hs->def_br_ids, &hs->def_br_cnt, cur_br);
+    populate_def_combo(hs, hs->def_fm_combo,      "FileManager",      hs->def_fm_ids, &hs->def_fm_cnt, cur_fm);
+    populate_def_combo(hs, hs->def_term_combo,    "TerminalEmulator", hs->def_tm_ids, &hs->def_tm_cnt, cur_tm);
+    populate_def_combo(hs, hs->def_editor_combo,  "TextEditor",       hs->def_ed_ids, &hs->def_ed_cnt, cur_ed);
+}
+
+static const char *xfce_helper_name_for_id(const char *did, const char *fallback) {
+    if (strcasestr(did, "brave"))    return "brave";
+    if (strcasestr(did, "firefox"))  return "firefox";
+    if (strcasestr(did, "chromium")) return "chromium";
+    if (strcasestr(did, "chrome"))   return "google-chrome";
+    if (strcasestr(did, "thunar"))   return "Thunar";
+    if (strcasestr(did, "nemo"))     return "nemo";
+    if (strcasestr(did, "pcmanfm"))  return "pcmanfm";
+    if (strcasestr(did, "xfce4-terminal")) return "xfce4-terminal";
+    if (strcasestr(did, "markaz"))   return "custom-TerminalEmulator";
+    return fallback;
+}
+
 static void on_def_app_save(GtkWidget *b, gpointer d) {
     (void)b;
     HikmahSettings *hs = (HikmahSettings *)d;
-    gchar *br = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(hs->def_browser_combo));
-    gchar *fm = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(hs->def_fm_combo));
-    gchar *tm = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(hs->def_term_combo));
-    gchar *ed = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(hs->def_editor_combo));
+    int ibr = gtk_combo_box_get_active(GTK_COMBO_BOX(hs->def_browser_combo));
+    int ifm = gtk_combo_box_get_active(GTK_COMBO_BOX(hs->def_fm_combo));
+    int itm = gtk_combo_box_get_active(GTK_COMBO_BOX(hs->def_term_combo));
+    int ied = gtk_combo_box_get_active(GTK_COMBO_BOX(hs->def_editor_combo));
 
-    char cmd[1024] = "";
-    if (br && strstr(br, "Brave"))        strcat(cmd, "xdg-settings set default-web-browser brave-browser.desktop 2>/dev/null || true; ");
-    else if (br && strstr(br, "Firefox")) strcat(cmd, "xdg-settings set default-web-browser firefox-esr.desktop 2>/dev/null || true; ");
-    else if (br && strstr(br, "Chrom"))   strcat(cmd, "xdg-settings set default-web-browser chromium.desktop 2>/dev/null || true; ");
+    char xdir[640], hrc[680];
+    snprintf(xdir, sizeof(xdir), "%s/.config/xfce4", hs->home_dir);
+    mkdir(xdir, 0700);
+    snprintf(hrc, sizeof(hrc), "%s/helpers.rc", xdir);
 
-    if (fm && strstr(fm, "Thunar"))       strcat(cmd, "xdg-mime default thunar.desktop inode/directory 2>/dev/null || true; ");
-    if (ed && strstr(ed, "Mousepad"))     strcat(cmd, "xdg-mime default org.xfce.mousepad.desktop text/plain 2>/dev/null || true; ");
-    else if (ed && strstr(ed, "Code"))    strcat(cmd, "xdg-mime default code.desktop text/plain 2>/dev/null || true; ");
-    if (tm && strstr(tm, "Markaz"))       strcat(cmd, "xfconf-query -c xfce4-session -p /compat/Terminal -n -t string -s markaz 2>/dev/null || true; ");
-    else if (tm && strstr(tm, "XFCE"))    strcat(cmd, "xfconf-query -c xfce4-session -p /compat/Terminal -n -t string -s xfce4-terminal 2>/dev/null || true; ");
+    FILE *hf = fopen(hrc, "w");
+    if (ibr >= 0 && ibr < hs->def_br_cnt) {
+        gchar *q = g_shell_quote(hs->def_br_ids[ibr]);
+        gchar *cmd = g_strdup_printf("xdg-settings set default-web-browser %s 2>/dev/null || true; xdg-mime default %s x-scheme-handler/http x-scheme-handler/https 2>/dev/null || true", q, q);
+        hs_spawn_bg(cmd); g_free(cmd); g_free(q);
+        if (hf) fprintf(hf, "WebBrowser=%s\n", xfce_helper_name_for_id(hs->def_br_ids[ibr], "firefox"));
+    }
+    if (ifm >= 0 && ifm < hs->def_fm_cnt) {
+        gchar *q = g_shell_quote(hs->def_fm_ids[ifm]);
+        gchar *cmd = g_strdup_printf("xdg-mime default %s inode/directory 2>/dev/null || true", q);
+        hs_spawn_bg(cmd); g_free(cmd); g_free(q);
+        if (hf) fprintf(hf, "FileManager=%s\n", xfce_helper_name_for_id(hs->def_fm_ids[ifm], "Thunar"));
+    }
+    if (itm >= 0 && itm < hs->def_tm_cnt) {
+        if (hf) fprintf(hf, "TerminalEmulator=%s\n", xfce_helper_name_for_id(hs->def_tm_ids[itm], "xfce4-terminal"));
+    }
+    if (hf) fclose(hf);
 
-    if (cmd[0]) hs_spawn_bg(cmd);
-    g_free(br); g_free(fm); g_free(tm); g_free(ed);
-    hs_show_alert(hs, GTK_MESSAGE_INFO, "Default Apps Saved", "Your default applications have been updated.");
+    if (ied >= 0 && ied < hs->def_ed_cnt) {
+        gchar *q = g_shell_quote(hs->def_ed_ids[ied]);
+        gchar *cmd = g_strdup_printf("xdg-mime default %s text/plain 2>/dev/null || true", q);
+        hs_spawn_bg(cmd); g_free(cmd); g_free(q);
+    }
+    hs_show_alert(hs, GTK_MESSAGE_INFO, "Default Apps Saved", "Your installed default applications have been updated and synced with XFCE.");
 }
 
 static void apps_open_defaults(GtkWidget *b, gpointer d) {
     (void)b;
     HikmahSettings *hs = (HikmahSettings *)d;
+    refresh_default_apps_combos(hs);
     gtk_stack_set_visible_child_name(GTK_STACK(hs->apps_stack), "defaults");
 }
 
@@ -347,19 +475,11 @@ static GtkWidget *build_default_apps_subpage(HikmahSettings *hs) {
     GtkWidget *c = hs_make_card();
     const char *cats[4] = { "Browser app", "File manager", "Terminal app", "Text editor" };
     GtkWidget **combos[4] = { &hs->def_browser_combo, &hs->def_fm_combo, &hs->def_term_combo, &hs->def_editor_combo };
-    const char *opts[4][3] = {
-        { "Brave Web Browser", "Firefox ESR", "Chromium" },
-        { "Thunar File Manager", "Nemo", "PCManFM" },
-        { "Markaz Terminal", "XFCE Terminal", "XTerm" },
-        { "Mousepad", "Visual Studio Code", "Nano (Terminal)" }
-    };
     for (int i = 0; i < 4; i++) {
         if (i > 0) hs_add_card_sep(c);
         GtkWidget *r = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
         gtk_box_pack_start(GTK_BOX(r), hs_make_row_text(cats[i], NULL), TRUE, TRUE, 0);
         *combos[i] = gtk_combo_box_text_new();
-        for (int j = 0; j < 3; j++) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(*combos[i]), opts[i][j]);
-        gtk_combo_box_set_active(GTK_COMBO_BOX(*combos[i]), 0);
         gtk_box_pack_end(GTK_BOX(r), *combos[i], FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(c), r, FALSE, FALSE, 0);
     }
@@ -472,25 +592,29 @@ GtkWidget *hs_build_apps_page(HikmahSettings *hs) {
     /* Top Search + Refresh (APT Fetch) Bar */
     GtkWidget *tbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     hs->apps_search_entry = gtk_entry_new();
-    gtk_widget_set_name(hs->apps_search_entry, "hs-search");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->apps_search_entry), "hs-field");
     gtk_entry_set_placeholder_text(GTK_ENTRY(hs->apps_search_entry), "Search apps...");
     g_signal_connect(hs->apps_search_entry, "changed", G_CALLBACK(on_apps_search_changed), hs);
-    GtkWidget *rbtn = gtk_button_new_with_label("↻ Refresh Updates");
-    gtk_style_context_add_class(gtk_widget_get_style_context(rbtn), "hs-btn");
-    gtk_style_context_add_class(gtk_widget_get_style_context(rbtn), "primary");
-    g_signal_connect(rbtn, "clicked", G_CALLBACK(on_apps_refresh_apt), hs);
+    hs->apps_refresh_btn = gtk_button_new_with_label("↻ Refresh Updates");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->apps_refresh_btn), "hs-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->apps_refresh_btn), "primary");
+    g_signal_connect(hs->apps_refresh_btn, "clicked", G_CALLBACK(on_apps_refresh_apt), hs);
     gtk_box_pack_start(GTK_BOX(tbar), hs->apps_search_entry, TRUE, TRUE, 0);
-    gtk_box_pack_end(GTK_BOX(tbar), rbtn, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(tbar), hs->apps_refresh_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), tbar, FALSE, FALSE, 0);
 
-    hs->apps_upd_status_lbl = gtk_label_new("Click Refresh Updates to check APT for newer app versions.");
+    GtkWidget *ast_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    hs->apps_spinner = gtk_spinner_new();
+    gtk_widget_set_no_show_all(hs->apps_spinner, TRUE);
+    hs->apps_upd_status_lbl = gtk_label_new("Click Refresh Updates to check for newer app versions.");
     gtk_label_set_xalign(GTK_LABEL(hs->apps_upd_status_lbl), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(hs->apps_upd_status_lbl), "hs-row-sub");
-    gtk_box_pack_start(GTK_BOX(inner), hs->apps_upd_status_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(ast_row), hs->apps_spinner, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(ast_row), hs->apps_upd_status_lbl, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(inner), ast_row, FALSE, FALSE, 0);
 
-    /* Choose Default Apps Card (Just like Samsung One UI Apps top card!) */
     GtkWidget *def_card = hs_make_card();
-    gtk_box_pack_start(GTK_BOX(def_card), hs_make_drill_row("preferences-desktop-default-applications-symbolic", "Choose default apps", "Browser, File Manager, Terminal & Text Editor", NULL, G_CALLBACK(apps_open_defaults), hs), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(def_card), hs_make_drill_row("system-run-symbolic", "Choose default apps", "Browser, File Manager, Terminal & Text Editor", NULL, G_CALLBACK(apps_open_defaults), hs), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), def_card, FALSE, FALSE, 2);
 
     /* A-Z Grouped Installed Apps Container */

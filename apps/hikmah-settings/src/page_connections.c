@@ -449,11 +449,11 @@ static GtkWidget *build_hotspot_subpage(HikmahSettings *hs) {
     hs_add_card_sep(c1);
 
     hs->hs_ssid_entry = gtk_entry_new();
-    gtk_widget_set_name(hs->hs_ssid_entry, "hs-search");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->hs_ssid_entry), "hs-field");
     gtk_entry_set_text(GTK_ENTRY(hs->hs_ssid_entry), hs->hotspot_ssid);
     gtk_entry_set_placeholder_text(GTK_ENTRY(hs->hs_ssid_entry), "Network name (SSID)");
     hs->hs_pass_entry = gtk_entry_new();
-    gtk_widget_set_name(hs->hs_pass_entry, "hs-search");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->hs_pass_entry), "hs-field");
     gtk_entry_set_text(GTK_ENTRY(hs->hs_pass_entry), hs->hotspot_pass);
     gtk_entry_set_placeholder_text(GTK_ENTRY(hs->hs_pass_entry), "Password (8+ chars)");
     gtk_box_pack_start(GTK_BOX(c1), hs_make_row_text("Network name (SSID)", NULL), FALSE, FALSE, 0);
@@ -560,7 +560,7 @@ GtkWidget *hs_build_connections_page(HikmahSettings *hs) {
     hs_add_card_sep(c1);
     gtk_box_pack_start(GTK_BOX(c1), hs_make_drill_row("bluetooth-symbolic", "Bluetooth", "Checking...", &hs->conn_bt_sub, G_CALLBACK(conn_open_bt), hs), FALSE, FALSE, 0);
     hs_add_card_sep(c1);
-    gtk_box_pack_start(GTK_BOX(c1), hs_make_switch_row("Flight mode", "Turn off Wi-Fi and mobile wireless connections", hs->airplane_on, G_CALLBACK(on_conn_airplane), hs), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(c1), hs_make_icon_switch_row("airplane-mode-symbolic", "Flight mode", "Turn off Wi-Fi and mobile wireless connections", hs->airplane_on, G_CALLBACK(on_conn_airplane), hs), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
 
     GtkWidget *c2 = hs_make_card();

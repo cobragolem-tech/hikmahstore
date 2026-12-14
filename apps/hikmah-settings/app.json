@@ -1,12 +1,12 @@
 {
   "id": "hikmah-settings",
   "name": "Settings",
-  "version": "2.0.0",
+  "version": "2.1.2",
   "category": "System",
   "arch": "amd64",
-  "description": "Hikmah OS One UI Settings v2.0 with Native Wi-Fi/BT, Whole-System Colour Palette, Smart App Manager & Screen Saver",
-  "package": "pool/hikmah-settings_2.0.0_amd64.hik",
+  "description": "Hikmah OS One UI Settings v2.1.2 with Adaptive Vector Icons, Async Updates & Live Theme Ping-Pong",
+  "package": "pool/hikmah-settings_2.1.2_amd64.hik",
   "icon": "",
-  "size_bytes": 59140,
-  "sha256": "5f828e16ec467d0c07bcca82eec5b17f8428c48b83dfaef8092b172f632dc7b7"
+  "size_bytes": 64616,
+  "sha256": "7c0ed54d9c31d8acbec687a073ff2e45f3a6f10840503332deeac7b868a72a5f"
 }

@@ -156,9 +156,9 @@ static void on_disp_dark(GtkWidget *b, gpointer d) {
 
 static void on_disp_bright_changed(GtkRange *r, gpointer d) {
     HikmahSettings *hs = (HikmahSettings *)d;
-    if (hs->updating_ui) return;
+    if (hs->updating_ui || !hs->has_brightness) return;
     int pct = (int)(gtk_range_get_value(r) + 0.5);
-    if (pct < 15) pct = 15;
+    if (pct < 5) pct = 5;
     if (pct > 100) pct = 100;
     hs->brightness_pct = pct;
     char lbl[16];
@@ -166,14 +166,7 @@ static void on_disp_bright_changed(GtkRange *r, gpointer d) {
     if (hs->disp_bright_lbl) gtk_label_set_text(GTK_LABEL(hs->disp_bright_lbl), lbl);
 
     char cmd[256];
-    if (hs->has_brightness) {
-        snprintf(cmd, sizeof(cmd), "sudo -n brightnessctl set %d%% 2>/dev/null || brightnessctl set %d%% 2>/dev/null || true", pct, pct);
-    } else {
-        double f = (double)pct / 100.0;
-        snprintf(cmd, sizeof(cmd),
-            "OUT=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}'); "
-            "[ -n \"$OUT\" ] && xrandr --output \"$OUT\" --brightness %.2f 2>/dev/null || true", f);
-    }
+    snprintf(cmd, sizeof(cmd), "sudo -n brightnessctl set %d%% 2>/dev/null || brightnessctl set %d%% 2>/dev/null || true", pct, pct);
     hs_spawn_bg(cmd);
 }
 
@@ -212,8 +205,17 @@ static void on_disp_zoom_changed(GtkComboBox *cb, gpointer d) {
         if (pct >= 75 && pct <= 150) {
             hs->display_zoom_pct = pct;
             int dpi = (96 * pct) / 100;
-            char cmd[192];
-            snprintf(cmd, sizeof(cmd), "xfconf-query -c xsettings -p /Xft/DPI -n -t int -s %d 2>/dev/null || true", dpi);
+            double factor = (double)pct / 100.0;
+            char xr[640];
+            snprintf(xr, sizeof(xr), "%s/.Xresources", hs->home_dir);
+            FILE *xf = fopen(xr, "w");
+            if (xf) { fprintf(xf, "Xft.dpi: %d\n", dpi); fclose(xf); }
+            char cmd[512];
+            snprintf(cmd, sizeof(cmd),
+                "xfconf-query -c xsettings -p /Xft/DPI -n -t int -s %d 2>/dev/null || true; "
+                "printf 'Xft.dpi: %d\n' | xrdb -merge 2>/dev/null || true; "
+                "gsettings set org.gnome.desktop.interface text-scaling-factor %.2f 2>/dev/null || true; "
+                "pkill -USR1 hikmah-taskbar 2>/dev/null || true", dpi, dpi, factor);
             hs_spawn_bg(cmd);
             hs_save_and_enforce(hs);
         }
@@ -221,11 +223,27 @@ static void on_disp_zoom_changed(GtkComboBox *cb, gpointer d) {
     }
 }
 
+static void font_sync_step_ui(HikmahSettings *hs) {
+    const int steps[5] = { 8, 10, 11, 12, 14 };
+    for (int i = 0; i < 5; i++) {
+        if (!hs->font_step_btns[i]) continue;
+        GtkStyleContext *sc = gtk_widget_get_style_context(hs->font_step_btns[i]);
+        if (hs->font_size == steps[i]) gtk_style_context_add_class(sc, "primary");
+        else gtk_style_context_remove_class(sc, "primary");
+    }
+    if (hs->font_cnt_lbl) {
+        char b[24]; snprintf(b, sizeof(b), "%d pt", hs->font_size);
+        gtk_label_set_text(GTK_LABEL(hs->font_cnt_lbl), b);
+    }
+}
+
 static void apply_font_live(HikmahSettings *hs) {
+    if (hs->font_size < 7) hs->font_size = 7;
+    if (hs->font_size > 24) hs->font_size = 24;
     snprintf(hs->font_name, sizeof(hs->font_name), "%s %d",
-             hs->font_family[0] ? hs->font_family : "DejaVu Sans",
-             (hs->font_size >= 8 && hs->font_size <= 16) ? hs->font_size : 10);
+             hs->font_family[0] ? hs->font_family : "DejaVu Sans", hs->font_size);
     if (hs->disp_font_sub) gtk_label_set_text(GTK_LABEL(hs->disp_font_sub), hs->font_name);
+    font_sync_step_ui(hs);
     hs_save_and_enforce(hs);
 }
 
@@ -240,14 +258,16 @@ static void on_font_fam_changed(GtkComboBox *cb, gpointer d) {
     g_free(fam);
 }
 
-static void on_font_sz_changed(GtkRange *r, gpointer d) {
+static void on_font_step_clicked(GtkWidget *b, gpointer d) {
     HikmahSettings *hs = (HikmahSettings *)d;
-    if (hs->updating_ui) return;
-    int sz = (int)(gtk_range_get_value(r) + 0.5);
-    hs->font_size = sz;
-    char lbl[24];
-    snprintf(lbl, sizeof(lbl), "%d pt", sz);
-    if (hs->font_sz_lbl) gtk_label_set_text(GTK_LABEL(hs->font_sz_lbl), lbl);
+    hs->font_size = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "f-sz"));
+    apply_font_live(hs);
+}
+
+static void on_font_cnt_delta(GtkWidget *b, gpointer d) {
+    HikmahSettings *hs = (HikmahSettings *)d;
+    int delta = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "f-delta"));
+    hs->font_size += delta;
     apply_font_live(hs);
 }
 
@@ -340,21 +360,23 @@ GtkWidget *hs_build_display_page(HikmahSettings *hs) {
     gtk_box_pack_start(GTK_BOX(c_th), trow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c_th, FALSE, FALSE, 0);
 
-    /* 2. Brightness + Eye Comfort Shield */
+    /* 2. Hardware Brightness (ONLY when real backlight exists) + Eye Comfort Shield */
     GtkWidget *c_br = hs_make_card();
-    GtkWidget *brow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_box_pack_start(GTK_BOX(brow), hs_make_row_text("Brightness", NULL), FALSE, FALSE, 0);
-    hs->disp_bright_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 15.0, 100.0, 1.0);
-    gtk_scale_set_draw_value(GTK_SCALE(hs->disp_bright_scale), FALSE);
-    gtk_range_set_value(GTK_RANGE(hs->disp_bright_scale), hs->brightness_pct > 0 ? hs->brightness_pct : 100.0);
-    g_signal_connect(hs->disp_bright_scale, "value-changed", G_CALLBACK(on_disp_bright_changed), hs);
-    char blbl[16];
-    snprintf(blbl, sizeof(blbl), "%d%%", hs->brightness_pct > 0 ? hs->brightness_pct : 100);
-    hs->disp_bright_lbl = gtk_label_new(blbl);
-    gtk_box_pack_start(GTK_BOX(brow), hs->disp_bright_scale, TRUE, TRUE, 0);
-    gtk_box_pack_end(GTK_BOX(brow), hs->disp_bright_lbl, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(c_br), brow, FALSE, FALSE, 0);
-    hs_add_card_sep(c_br);
+    if (hs->has_brightness) {
+        GtkWidget *brow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gtk_box_pack_start(GTK_BOX(brow), hs_make_row_text("Brightness", NULL), FALSE, FALSE, 0);
+        hs->disp_bright_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 5.0, 100.0, 1.0);
+        gtk_scale_set_draw_value(GTK_SCALE(hs->disp_bright_scale), FALSE);
+        gtk_range_set_value(GTK_RANGE(hs->disp_bright_scale), hs->brightness_pct > 0 ? hs->brightness_pct : 80.0);
+        g_signal_connect(hs->disp_bright_scale, "value-changed", G_CALLBACK(on_disp_bright_changed), hs);
+        char blbl[16];
+        snprintf(blbl, sizeof(blbl), "%d%%", hs->brightness_pct > 0 ? hs->brightness_pct : 80);
+        hs->disp_bright_lbl = gtk_label_new(blbl);
+        gtk_box_pack_start(GTK_BOX(brow), hs->disp_bright_scale, TRUE, TRUE, 0);
+        gtk_box_pack_end(GTK_BOX(brow), hs->disp_bright_lbl, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(c_br), brow, FALSE, FALSE, 0);
+        hs_add_card_sep(c_br);
+    }
     gtk_box_pack_start(GTK_BOX(c_br), hs_make_switch_row("Eye comfort shield", "Reduce blue light with a warm screen filter", hs->eye_comfort_on, G_CALLBACK(on_disp_eye_comfort), hs), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c_br, FALSE, FALSE, 0);
 
@@ -412,18 +434,30 @@ GtkWidget *hs_build_display_page(HikmahSettings *hs) {
     gtk_box_pack_start(GTK_BOX(c_dr), hs_make_drill_row("preferences-desktop-screensaver-symbolic", "Screen saver", saver_label_for_mode(hs->screensaver_mode), &hs->disp_saver_sub, G_CALLBACK(disp_open_saver), hs), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c_dr, FALSE, FALSE, 0);
 
-    /* --- Sub-page A: Font Size and Style --- */
+    /* --- Sub-page A: Font Size and Style (Dynamic Installed Fonts + Step Presets + Custom Counter!) --- */
     GtkWidget *f_in = NULL;
     GtkWidget *font_pg = hs_wrap_subpage("Font size and style", G_CALLBACK(disp_go_main), hs, &f_in);
     GtkWidget *fc = hs_make_card();
     GtkWidget *ffr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_box_pack_start(GTK_BOX(ffr), hs_make_row_text("Font style", "System-wide interface typeface"), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(ffr), hs_make_row_text("Font style", "Installed system fonts"), TRUE, TRUE, 0);
     hs->font_fam_combo = gtk_combo_box_text_new();
-    const char *fams[6] = { "DejaVu Sans", "Sans", "Liberation Sans", "Noto Sans", "Ubuntu", "Monospace" };
-    int fa = 0;
-    for (int i = 0; i < 6; i++) {
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(hs->font_fam_combo), fams[i]);
-        if (strcasecmp(hs->font_family, fams[i]) == 0) fa = i;
+    char flist[8192] = "";
+    hs_run_capture("fc-list : family 2>/dev/null | sed 's/,.*//' | sort -fu | head -n 80", flist, sizeof(flist));
+    int fa = 0, fidx = 0;
+    if (flist[0]) {
+        char *fsv = NULL, *fln = strtok_r(flist, "\n", &fsv);
+        while (fln) {
+            if (fln[0]) {
+                gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(hs->font_fam_combo), fln);
+                if (strcasecmp(hs->font_family, fln) == 0) fa = fidx;
+                fidx++;
+            }
+            fln = strtok_r(NULL, "\n", &fsv);
+        }
+    }
+    if (fidx == 0) {
+        const char *fb[3] = { "DejaVu Sans", "Sans", "Monospace" };
+        for (int i = 0; i < 3; i++) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(hs->font_fam_combo), fb[i]);
     }
     hs->updating_ui = true;
     gtk_combo_box_set_active(GTK_COMBO_BOX(hs->font_fam_combo), fa);
@@ -433,19 +467,41 @@ GtkWidget *hs_build_display_page(HikmahSettings *hs) {
     gtk_box_pack_start(GTK_BOX(fc), ffr, FALSE, FALSE, 0);
     hs_add_card_sep(fc);
 
-    GtkWidget *fsr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_box_pack_start(GTK_BOX(fsr), hs_make_row_text("Font size", NULL), FALSE, FALSE, 0);
-    hs->font_sz_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 8.0, 14.0, 1.0);
-    gtk_scale_set_draw_value(GTK_SCALE(hs->font_sz_scale), FALSE);
-    gtk_range_set_value(GTK_RANGE(hs->font_sz_scale), hs->font_size > 0 ? hs->font_size : 10);
-    g_signal_connect(hs->font_sz_scale, "value-changed", G_CALLBACK(on_font_sz_changed), hs);
+    gtk_box_pack_start(GTK_BOX(fc), hs_make_row_text("Font size presets", "Applies across the entire desktop"), FALSE, FALSE, 0);
+    GtkWidget *stprow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    const char *st_lbls[5] = { "Small", "Default", "Medium", "Large", "Extra Large" };
+    const int st_vals[5]   = { 8, 10, 11, 12, 14 };
+    for (int i = 0; i < 5; i++) {
+        GtkWidget *sb = gtk_button_new_with_label(st_lbls[i]);
+        gtk_style_context_add_class(gtk_widget_get_style_context(sb), "hs-btn");
+        g_object_set_data(G_OBJECT(sb), "f-sz", GINT_TO_POINTER(st_vals[i]));
+        g_signal_connect(sb, "clicked", G_CALLBACK(on_font_step_clicked), hs);
+        hs->font_step_btns[i] = sb;
+        gtk_box_pack_start(GTK_BOX(stprow), sb, TRUE, TRUE, 0);
+    }
+    gtk_box_pack_start(GTK_BOX(fc), stprow, FALSE, FALSE, 2);
+    hs_add_card_sep(fc);
+
+    GtkWidget *cntrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_box_pack_start(GTK_BOX(cntrow), hs_make_row_text("Custom font size", "Fine-tune exact point size (7 pt - 24 pt)"), TRUE, TRUE, 0);
+    GtkWidget *b_dec = gtk_button_new_with_label("-");
+    GtkWidget *b_inc = gtk_button_new_with_label("+");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_dec), "hs-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_inc), "hs-btn");
+    g_object_set_data(G_OBJECT(b_dec), "f-delta", GINT_TO_POINTER(-1));
+    g_object_set_data(G_OBJECT(b_inc), "f-delta", GINT_TO_POINTER(1));
+    g_signal_connect(b_dec, "clicked", G_CALLBACK(on_font_cnt_delta), hs);
+    g_signal_connect(b_inc, "clicked", G_CALLBACK(on_font_cnt_delta), hs);
     char szb[24];
     snprintf(szb, sizeof(szb), "%d pt", hs->font_size > 0 ? hs->font_size : 10);
-    hs->font_sz_lbl = gtk_label_new(szb);
-    gtk_box_pack_start(GTK_BOX(fsr), hs->font_sz_scale, TRUE, TRUE, 0);
-    gtk_box_pack_end(GTK_BOX(fsr), hs->font_sz_lbl, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(fc), fsr, FALSE, FALSE, 0);
+    hs->font_cnt_lbl = gtk_label_new(szb);
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs->font_cnt_lbl), "hs-row-title");
+    gtk_box_pack_end(GTK_BOX(cntrow), b_inc, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(cntrow), hs->font_cnt_lbl, FALSE, FALSE, 6);
+    gtk_box_pack_end(GTK_BOX(cntrow), b_dec, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(fc), cntrow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(f_in), fc, FALSE, FALSE, 0);
+    font_sync_step_ui(hs);
 
     /* --- Sub-page B: Screen Timeout (including Never!) --- */
     GtkWidget *t_in = NULL;
@@ -571,6 +627,27 @@ static void on_wall_style_chg(GtkComboBox *cb, gpointer d) {
     }
 }
 
+void hs_wallpaper_on_enter(HikmahSettings *hs) {
+    char cur[512] = "";
+    hs_run_capture("xfconf-query -c xfce4-desktop -l -v 2>/dev/null | awk '/last-image/{$1=""; sub(/^ +/,""); print; exit}'", cur, sizeof(cur));
+    if (cur[0] && access(cur, R_OK) == 0) {
+        snprintf(hs->wallpaper, sizeof(hs->wallpaper), "%.511s", cur);
+        if (hs->wall_home_lbl) gtk_label_set_text(GTK_LABEL(hs->wall_home_lbl), hs->wallpaper);
+    }
+    hs_palette_refresh_ui(hs);
+}
+
+void hs_palette_refresh_ui(HikmahSettings *hs) {
+    const char *cur = hs->accent_color[0] ? hs->accent_color : DEFAULT_ACCENT;
+    for (int i = 0; i < 6; i++) {
+        if (!hs->pal_btns[i]) continue;
+        const char *hex = (const char *)g_object_get_data(G_OBJECT(hs->pal_btns[i]), "pal-hex");
+        GtkStyleContext *sc = gtk_widget_get_style_context(hs->pal_btns[i]);
+        if (hex && strcasecmp(hex, cur) == 0) gtk_style_context_add_class(sc, "primary");
+        else gtk_style_context_remove_class(sc, "primary");
+    }
+}
+
 static void on_palette_swatch(GtkWidget *b, gpointer d) {
     HikmahSettings *hs = (HikmahSettings *)d;
     const char *hex = (const char *)g_object_get_data(G_OBJECT(b), "pal-hex");
@@ -578,6 +655,7 @@ static void on_palette_swatch(GtkWidget *b, gpointer d) {
     snprintf(hs->accent_color, sizeof(hs->accent_color), "%.15s", hex);
     hs_save_and_enforce(hs);
     hs_apply_app_css(hs);
+    hs_palette_refresh_ui(hs);
 }
 
 static void on_palette_custom(GtkColorChooser *cc, gpointer d) {
@@ -600,7 +678,7 @@ static gboolean on_dim_wall_sw(GtkSwitch *s, gboolean st, gpointer d) {
 
 GtkWidget *hs_build_wallpaper_page(HikmahSettings *hs) {
     GtkWidget *inner = NULL;
-    GtkWidget *page = hs_wrap_page("Wallpaper and style", "Home & Lock Screen Wallpapers + Whole-System Color Palette (incl. Thunar & Apps)", &inner);
+    GtkWidget *page = hs_wrap_page("Wallpaper and style", "Home & Lock Screen Wallpapers and System Colour Palette", &inner);
 
     /* Change Wallpapers Card */
     gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Wallpapers"), FALSE, FALSE, 0);
@@ -651,7 +729,7 @@ GtkWidget *hs_build_wallpaper_page(HikmahSettings *hs) {
     gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
 
     /* Whole-System Color Palette Card (Fixes Thunar blue selections too!) */
-    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Colour palette (Whole System — Settings, Taskbar, Thunar & GTK Apps)"), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Colour palette"), FALSE, FALSE, 0);
     GtkWidget *c2 = hs_make_card();
     GtkWidget *prow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     const char *pals[6][2] = {
@@ -667,6 +745,7 @@ GtkWidget *hs_build_wallpaper_page(HikmahSettings *hs) {
         gtk_style_context_add_class(gtk_widget_get_style_context(pb), "hs-btn");
         g_object_set_data(G_OBJECT(pb), "pal-hex", (gpointer)pals[i][1]);
         g_signal_connect(pb, "clicked", G_CALLBACK(on_palette_swatch), hs);
+        hs->pal_btns[i] = pb;
         gtk_box_pack_start(GTK_BOX(prow), pb, TRUE, TRUE, 0);
     }
     gtk_box_pack_start(GTK_BOX(c2), prow, FALSE, FALSE, 0);
@@ -681,6 +760,7 @@ GtkWidget *hs_build_wallpaper_page(HikmahSettings *hs) {
     gtk_box_pack_end(GTK_BOX(crow), cbtn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(c2), crow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c2, FALSE, FALSE, 0);
+    hs_palette_refresh_ui(hs);
     return page;
 }
 
@@ -1123,7 +1203,7 @@ GtkWidget *hs_build_desktop_page(HikmahSettings *hs) {
     gtk_box_pack_start(GTK_BOX(c1), rrow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(inner), c1, FALSE, FALSE, 0);
 
-    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Taskbar & Control Center Tint (Auto-blends Inner Boxes)"), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(inner), hs_make_group_lbl("Taskbar & Control Center Tint"), FALSE, FALSE, 0);
     GtkWidget *c2 = hs_make_card();
     GtkWidget *srow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     const char *ps[6][2] = { { "Auto", "auto" }, { "Slate", "#161b22" }, { "Ocean", "#0f2942" }, { "Emerald", "#112b26" }, { "Charcoal", "#1f1f24" }, { "Frost", "#e4ebf4" } };

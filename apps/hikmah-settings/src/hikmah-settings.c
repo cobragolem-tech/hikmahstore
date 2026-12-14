@@ -89,11 +89,172 @@ bool hs_prompt_password(HikmahSettings *hs, const char *title, const char *promp
     return ok;
 }
 
+static GtkWidget *make_transparent_icon_slot(int px) {
+    GtkWidget *sp = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_size_request(sp, px, px);
+    gtk_widget_set_halign(sp, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(sp, GTK_ALIGN_CENTER);
+    return sp;
+}
+
+typedef enum {
+    VEC_AIRPLANE  = 1,
+    VEC_THEMES    = 2,
+    VEC_DESKTOP   = 3,
+    VEC_WALLPAPER = 4,
+    VEC_HOTSPOT   = 5
+} VecIconKind;
+
+static gboolean on_vec_icon_draw(GtkWidget *da, cairo_t *cr, gpointer data) {
+    VecIconKind kind = (VecIconKind)GPOINTER_TO_INT(data);
+    int w = gtk_widget_get_allocated_width(da);
+    int h = gtk_widget_get_allocated_height(da);
+    double sz = (double)(w < h ? w : h);
+    if (sz < 4.0) return FALSE;
+
+    GdkRGBA fg = { 0.92, 0.95, 0.98, 1.0 };
+    GtkStyleContext *sc = gtk_widget_get_style_context(da);
+    if (sc) gtk_style_context_get_color(sc, gtk_style_context_get_state(sc), &fg);
+    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha);
+
+    cairo_scale(cr, sz / 24.0, sz / 24.0);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+
+    if (kind == VEC_AIRPLANE) {
+        /* Crisp One UI Airplane Silhouette */
+        cairo_move_to(cr, 21.0, 16.0);
+        cairo_line_to(cr, 21.0, 14.0);
+        cairo_line_to(cr, 13.5,  9.2);
+        cairo_line_to(cr, 13.5,  3.5);
+        cairo_arc(cr, 12.0, 3.5, 1.5, 0.0, -3.14159265);
+        cairo_line_to(cr, 10.5,  9.2);
+        cairo_line_to(cr,  3.0, 14.0);
+        cairo_line_to(cr,  3.0, 16.0);
+        cairo_line_to(cr, 10.5, 13.6);
+        cairo_line_to(cr, 10.5, 19.0);
+        cairo_line_to(cr,  8.5, 20.5);
+        cairo_line_to(cr,  8.5, 22.0);
+        cairo_line_to(cr, 12.0, 21.0);
+        cairo_line_to(cr, 15.5, 22.0);
+        cairo_line_to(cr, 15.5, 20.5);
+        cairo_line_to(cr, 13.5, 19.0);
+        cairo_line_to(cr, 13.5, 13.6);
+        cairo_close_path(cr);
+        cairo_fill(cr);
+    } else if (kind == VEC_THEMES) {
+        /* Crisp Paint Palette Icon for Themes */
+        cairo_set_line_width(cr, 2.0);
+        cairo_arc(cr, 12.0, 12.0, 9.0, 0.55, 5.75);
+        cairo_line_to(cr, 15.8, 14.5);
+        cairo_arc_negative(cr, 16.2, 16.8, 2.3, -1.5, 1.5);
+        cairo_close_path(cr);
+        cairo_stroke(cr);
+        const double pts[3][2] = { {8.2, 10.5}, {11.6, 7.6}, {15.8, 9.2} };
+        for (int i = 0; i < 3; i++) {
+            cairo_new_sub_path(cr);
+            cairo_arc(cr, pts[i][0], pts[i][1], 1.45, 0.0, 6.2831853);
+            cairo_fill(cr);
+        }
+    } else if (kind == VEC_DESKTOP) {
+        /* Crisp Monitor + Bottom Taskbar Dock Icon for Desktop & Taskbar */
+        cairo_set_line_width(cr, 2.0);
+        cairo_rectangle(cr, 2.8, 4.0, 18.4, 13.0);
+        cairo_stroke(cr);
+        cairo_rectangle(cr, 4.5, 13.2, 15.0, 2.2);
+        cairo_fill(cr);
+        cairo_move_to(cr, 12.0, 17.0);
+        cairo_line_to(cr, 12.0, 20.2);
+        cairo_move_to(cr, 8.0, 20.2);
+        cairo_line_to(cr, 16.0, 20.2);
+        cairo_stroke(cr);
+    } else if (kind == VEC_WALLPAPER) {
+        /* Crisp Framed Mountain/Sun Wallpaper Icon */
+        cairo_set_line_width(cr, 2.0);
+        cairo_rectangle(cr, 3.0, 4.5, 18.0, 15.0);
+        cairo_stroke(cr);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, 8.5, 9.0, 1.6, 0.0, 6.2831853);
+        cairo_fill(cr);
+        cairo_move_to(cr, 4.2, 17.8);
+        cairo_line_to(cr, 9.5, 12.5);
+        cairo_line_to(cr, 13.0, 15.8);
+        cairo_line_to(cr, 16.2, 12.0);
+        cairo_line_to(cr, 19.8, 17.8);
+        cairo_close_path(cr);
+        cairo_fill(cr);
+    } else if (kind == VEC_HOTSPOT) {
+        /* Crisp Hotspot Broadcast Icon */
+        cairo_set_line_width(cr, 2.0);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, 12.0, 12.0, 2.0, 0.0, 6.2831853);
+        cairo_fill(cr);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, 12.0, 12.0, 5.2, -2.4, -0.74);
+        cairo_stroke(cr);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, 12.0, 12.0, 5.2,  0.74,  2.4);
+        cairo_stroke(cr);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, 12.0, 12.0, 8.8, -2.4, -0.74);
+        cairo_stroke(cr);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, 12.0, 12.0, 8.8,  0.74,  2.4);
+        cairo_stroke(cr);
+    }
+    return FALSE;
+}
+
+static GtkWidget *make_vector_icon(VecIconKind kind, int px) {
+    GtkWidget *da = gtk_drawing_area_new();
+    gtk_widget_set_size_request(da, px, px);
+    gtk_widget_set_halign(da, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(da, GTK_ALIGN_CENTER);
+    g_signal_connect(da, "draw", G_CALLBACK(on_vec_icon_draw), GINT_TO_POINTER((int)kind));
+    return da;
+}
+
 GtkWidget *hs_make_icon(const char *name, int px) {
-    const char *fb = (name && name[0]) ? name : "preferences-system-symbolic";
-    GtkWidget *img = gtk_image_new_from_icon_name(fb, GTK_ICON_SIZE_MENU);
-    gtk_image_set_pixel_size(GTK_IMAGE(img), px);
-    return img;
+    if (!name || !name[0]) return make_transparent_icon_slot(px);
+
+    /* Built-in guaranteed crisp adaptive vector icons (works in Light/Dark & white sidebar circles!) */
+    if (strcasestr(name, "airplane") != NULL) return make_vector_icon(VEC_AIRPLANE, px);
+    if (strcmp(name, "preferences-desktop-theme-symbolic") == 0) return make_vector_icon(VEC_THEMES, px);
+    if (strcmp(name, "preferences-desktop-symbolic") == 0) return make_vector_icon(VEC_DESKTOP, px);
+
+    if (name[0] == '/' && access(name, R_OK) == 0) {
+        GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(name, px, px, TRUE, NULL);
+        if (pb) {
+            GtkWidget *img = gtk_image_new_from_pixbuf(pb);
+            g_object_unref(pb);
+            return img;
+        }
+    }
+
+    GtkIconTheme *ith = gtk_icon_theme_get_default();
+    if (ith && gtk_icon_theme_has_icon(ith, name)) {
+        GtkWidget *img = gtk_image_new_from_icon_name(name, GTK_ICON_SIZE_MENU);
+        gtk_image_set_pixel_size(GTK_IMAGE(img), px);
+        return img;
+    }
+
+    if (strcasestr(name, "wallpaper") != NULL) return make_vector_icon(VEC_WALLPAPER, px);
+    if (strcasestr(name, "hotspot")   != NULL) return make_vector_icon(VEC_HOTSPOT, px);
+
+    /* Non-symbolic fallback for normal app icons */
+    size_t nlen = strlen(name);
+    if (nlen > 9 && strcmp(name + nlen - 9, "-symbolic") == 0) {
+        char alt[160];
+        snprintf(alt, sizeof(alt), "%.*s", (int)(nlen - 9), name);
+        if (ith && gtk_icon_theme_has_icon(ith, alt)) {
+            GtkWidget *img = gtk_image_new_from_icon_name(alt, GTK_ICON_SIZE_MENU);
+            gtk_image_set_pixel_size(GTK_IMAGE(img), px);
+            return img;
+        }
+    }
+
+    /* Missing icon -> invisible transparent px*px spacer so text stays aligned with ZERO red-X! */
+    return make_transparent_icon_slot(px);
 }
 
 GtkWidget *hs_make_nav_badge_icon(const char *icon_name, const char *bg_css_class) {
@@ -283,7 +444,72 @@ void hs_save_and_enforce(HikmahSettings *hs) {
         fclose(f);
     }
 
-    /* 2. GTK3 + GTK4 + GTK2 + Default Cursor */
+    /* 2. Dynamic Live GTK3 Theme Ping-Pong (Hikmah-Live-A / B) -> Flips Thunar & ALL open GTK3 apps LIVE! */
+    hs->theme_ping_pong = (hs->theme_ping_pong == 0) ? 1 : 0;
+    const char *live_theme = hs->theme_ping_pong ? "Hikmah-Live-A" : "Hikmah-Live-B";
+    const char *base_res   = hs->dark_theme
+        ? "resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css"
+        : "resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css";
+
+    char td0[600], td1[640], td2[680], td3[720], td4[760];
+    snprintf(td0, sizeof(td0), "%s/.local", hs->home_dir);
+    snprintf(td1, sizeof(td1), "%s/.local/share", hs->home_dir);
+    snprintf(td2, sizeof(td2), "%s/.local/share/themes", hs->home_dir);
+    snprintf(td3, sizeof(td3), "%s/.local/share/themes/%s", hs->home_dir, live_theme);
+    snprintf(td4, sizeof(td4), "%s/gtk-3.0", td3);
+    mkdir(td0, 0700); mkdir(td1, 0700); mkdir(td2, 0700); mkdir(td3, 0755); mkdir(td4, 0755);
+
+    const char *tfiles[2] = { "%s/gtk.css", "%s/gtk-dark.css" };
+    for (int i = 0; i < 2; i++) {
+        char tf[800];
+        snprintf(tf, sizeof(tf), tfiles[i], td4);
+        FILE *fcss = fopen(tf, "w");
+        if (fcss) {
+            fprintf(fcss,
+                "@import url(\"%s\");\n"
+                "@define-color theme_selected_bg_color %s;\n"
+                "@define-color theme_selected_fg_color #ffffff;\n"
+                "@define-color accent_bg_color %s;\n"
+                "@define-color accent_color %s;\n"
+                "selection, *:selected, *:selected:focus,\n"
+                "treeview.view:selected, treeview.view:selected:focus,\n"
+                "iconview:selected, iconview:selected:focus,\n"
+                ".thunar .standard-view .view:selected, .thunar .sidebar .view:selected,\n"
+                ".thunar treeview.view:selected, .thunar iconview:selected,\n"
+                "placessidebar row:selected, placessidebar row:selected:focus,\n"
+                "flowboxchild:selected, list row:selected, listbox row:selected, row:selected {\n"
+                "  background-color: %s; color: #ffffff;\n"
+                "}\n"
+                "rubberband, .rubberband, flowbox rubberband, treeview.view rubberband, .content-view rubberband {\n"
+                "  border: 1px solid %s; background-color: alpha(%s, 0.22);\n"
+                "}\n"
+                "entry:focus, spinbutton:focus, combobox button:focus {\n"
+                "  border-color: %s; outline-color: alpha(%s, 0.45);\n"
+                "}\n"
+                "check:checked, radio:checked, checkbutton check:checked, radiobutton radio:checked,\n"
+                "switch:checked, switch:checked slider, button.suggested-action,\n"
+                "progressbar progress, scale highlight, levelbar block.filled {\n"
+                "  background-color: %s; border-color: %s;\n"
+                "}\n"
+                "menuitem:hover, modelbutton:hover, popover modelbutton:hover {\n"
+                "  background-color: %s; color: #ffffff;\n"
+                "}\n"
+                "notebook > header tab:checked { box-shadow: inset 0 -2px %s; }\n",
+                base_res,
+                accent, accent, accent,
+                accent,
+                accent, accent,
+                accent, accent,
+                accent, accent,
+                accent,
+                accent);
+            fclose(fcss);
+        }
+    }
+    char stale_css[680];
+    snprintf(stale_css, sizeof(stale_css), "%s/.config/gtk-3.0/gtk.css", hs->home_dir);
+    unlink(stale_css);
+
     const char *ini_paths[2] = { "%s/.config/gtk-3.0/settings.ini", "%s/.config/gtk-4.0/settings.ini" };
     for (int i = 0; i < 2; i++) {
         char gini[680];
@@ -293,9 +519,9 @@ void hs_save_and_enforce(HikmahSettings *hs) {
             fprintf(gf,
                 "[Settings]\ngtk-theme-name=%s\ngtk-icon-theme-name=%s\n"
                 "gtk-cursor-theme-name=%s\ngtk-cursor-theme-size=%d\n"
-                "gtk-font-name=%s\ngtk-application-prefer-dark-theme=%d\n",
-                locked_gtk, hs->icon_theme_active, hs->cursor_theme,
-                hs->cursor_size, hs->font_name, hs->dark_theme ? 1 : 0);
+                "gtk-font-name=%s\ngtk-application-prefer-dark-theme=0\n",
+                i == 0 ? live_theme : locked_gtk, hs->icon_theme_active, hs->cursor_theme,
+                hs->cursor_size, hs->font_name);
             fclose(gf);
         }
     }
@@ -314,65 +540,17 @@ void hs_save_and_enforce(HikmahSettings *hs) {
     FILE *fc = fopen(ic_def, "w");
     if (fc) { fprintf(fc, "[Icon Theme]\nInherits=%s\n", hs->cursor_theme); fclose(fc); }
 
-    /* 3. COMPREHENSIVE WHOLE-SYSTEM COLOR PALETTE CSS (GTK3 + GTK4 -> FIXES THUNAR BLUE SELECTION!) */
-    const char *css_paths[2] = { "%s/.config/gtk-3.0/gtk.css", "%s/.config/gtk-4.0/gtk.css" };
-    for (int i = 0; i < 2; i++) {
-        char gcss[680];
-        snprintf(gcss, sizeof(gcss), css_paths[i], hs->home_dir);
-        FILE *fcss = fopen(gcss, "w");
-        if (fcss) {
-            fprintf(fcss,
-                "/* Hikmah OS Dynamic Whole-System Colour Palette */\n"
-                "@define-color theme_selected_bg_color %s;\n"
-                "@define-color theme_selected_fg_color #ffffff;\n"
-                "@define-color accent_bg_color %s;\n"
-                "@define-color accent_color %s;\n"
-                "selection, *:selected, *:selected:focus,\n"
-                "treeview.view:selected, treeview.view:selected:focus,\n"
-                "iconview:selected, iconview:selected:focus,\n"
-                ".thunar .standard-view .view:selected, .thunar .sidebar .view:selected,\n"
-                "flowboxchild:selected, list row:selected, listbox row:selected {\n"
-                "  background-color: %s; color: #ffffff;\n"
-                "}\n"
-                "rubberband, .rubberband, flowbox rubberband, treeview.view rubberband, .content-view rubberband {\n"
-                "  border: 1px solid %s; background-color: alpha(%s, 0.22);\n"
-                "}\n"
-                "entry:focus, spinbutton:focus, combobox button:focus, button:focus {\n"
-                "  border-color: %s; outline-color: alpha(%s, 0.45);\n"
-                "}\n"
-                "check:checked, radio:checked, checkbutton check:checked, radiobutton radio:checked,\n"
-                "switch:checked, switch:checked slider, button.suggested-action,\n"
-                "progressbar progress, scale highlight, levelbar block.filled {\n"
-                "  background-color: %s; border-color: %s;\n"
-                "}\n"
-                "menuitem:hover, modelbutton:hover, popover modelbutton:hover {\n"
-                "  background-color: %s; color: #ffffff;\n"
-                "}\n"
-                "notebook > header tab:checked { box-shadow: inset 0 -2px %s; }\n",
-                accent, accent, accent,
-                accent,
-                accent, accent,
-                accent, accent,
-                accent, accent,
-                accent,
-                accent);
-            fclose(fcss);
-        }
-    }
-
-    /* 4. LIVE System-wide broadcast (bounce theme name momentarily if unchanged so open Thunar reloads gtk.css!) */
     gchar *q_ico = g_shell_quote(hs->icon_theme_active);
     gchar *q_cur = g_shell_quote(hs->cursor_theme);
     gchar *q_fnt = g_shell_quote(hs->font_name);
     gchar *cmd = g_strdup_printf(
         "(pgrep -u \"$USER\" -x xfsettingsd >/dev/null 2>&1 || (nohup xfsettingsd --daemon >/dev/null 2>&1 &)); "
-        "xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s 'Default' 2>/dev/null || true; "
-        "sleep 0.08; "
         "xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s '%s' 2>/dev/null || true; "
         "xfconf-query -c xsettings -p /Net/IconThemeName -n -t string -s %s 2>/dev/null || true; "
         "xfconf-query -c xsettings -p /Gtk/CursorThemeName -n -t string -s %s 2>/dev/null || true; "
         "xfconf-query -c xsettings -p /Gtk/CursorThemeSize -n -t int -s %d 2>/dev/null || true; "
         "xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s %s 2>/dev/null || true; "
+        "xfconf-query -c xfwm4 -p /general/title_font -n -t string -s %s 2>/dev/null || true; "
         "if [ -d '/usr/share/themes/%s/xfwm4' ]; then "
         "  xfconf-query -c xfwm4 -p /general/theme -n -t string -s '%s' 2>/dev/null || true; "
         "fi; "
@@ -380,24 +558,25 @@ void hs_save_and_enforce(HikmahSettings *hs) {
         "  gsettings set org.gnome.desktop.interface gtk-theme '%s' 2>/dev/null || true; "
         "  gsettings set org.gnome.desktop.interface icon-theme %s 2>/dev/null || true; "
         "  gsettings set org.gnome.desktop.interface cursor-theme %s 2>/dev/null || true; "
+        "  gsettings set org.gnome.desktop.interface font-name %s 2>/dev/null || true; "
         "  gsettings set org.gnome.desktop.interface color-scheme '%s' 2>/dev/null || true; "
         "fi; "
         "pkill -USR1 hikmah-taskbar 2>/dev/null || true",
-        locked_gtk, q_ico, q_cur, hs->cursor_size, q_fnt,
+        live_theme, q_ico, q_cur, hs->cursor_size, q_fnt, q_fnt,
         wm_theme, wm_theme,
-        locked_gtk, q_ico, q_cur, hs->dark_theme ? "prefer-dark" : "default");
+        live_theme, q_ico, q_cur, q_fnt, hs->dark_theme ? "prefer-dark" : "default");
     hs_spawn_bg(cmd);
     g_free(cmd); g_free(q_ico); g_free(q_cur); g_free(q_fnt);
 
     GtkSettings *gs = gtk_settings_get_default();
     if (gs) {
         g_object_set(G_OBJECT(gs),
-            "gtk-theme-name", locked_gtk,
+            "gtk-theme-name", live_theme,
             "gtk-icon-theme-name", hs->icon_theme_active,
             "gtk-cursor-theme-name", hs->cursor_theme,
             "gtk-cursor-theme-size", hs->cursor_size,
             "gtk-font-name", hs->font_name,
-            "gtk-application-prefer-dark-theme", hs->dark_theme ? TRUE : FALSE,
+            "gtk-application-prefer-dark-theme", FALSE,
             NULL);
     }
 }
@@ -425,8 +604,13 @@ void hs_apply_app_css(HikmahSettings *hs) {
         "#hs-back-btn:hover, .hs-sub-back:hover { background-color: %s; }\n"
         ".hs-top-title { font-size: 15px; font-weight: 700; color: %s; }\n"
         "#hs-sidebar-wrap { background-color: %s; border-right: 1px solid %s; padding-top: 6px; }\n"
-        "#hs-search { background-image: none; background-color: %s; color: %s; border: 1px solid %s; border-radius: 18px; padding: 7px 14px; font-size: 12.5px; box-shadow: none; }\n"
-        "#hs-search:focus { border-color: %s; }\n"
+        "#hs-search-wrap { background-color: %s; border: 1px solid %s; border-radius: 18px; padding: 2px 6px; }\n"
+        "#hs-search-wrap:focus-within { border-color: %s; }\n"
+        ".hs-search-icon-btn { padding: 2px 6px; min-width: 24px; min-height: 24px; border-radius: 12px; background-color: transparent; border: none; color: %s; font-weight: 700; box-shadow: none; }\n"
+        ".hs-search-icon-btn:hover { background-color: %s; }\n"
+        "#hs-search { background-image: none; background-color: transparent; color: %s; border: none; border-radius: 16px; padding: 5px 6px; font-size: 12.5px; box-shadow: none; }\n"
+        "entry.hs-field { background-image: none; background-color: %s; color: %s; border: 1px solid %s; border-radius: 12px; padding: 7px 12px; font-size: 12.5px; box-shadow: none; }\n"
+        "entry.hs-field:focus { border-color: %s; }\n"
         "#hs-nav-list { background-color: transparent; padding: 4px 8px; }\n"
         "#hs-nav-list row { border-radius: 12px; padding: 8px 10px; margin: 2px 0; color: %s; }\n"
         "#hs-nav-list row:hover { background-color: %s; }\n"
@@ -453,17 +637,20 @@ void hs_apply_app_css(HikmahSettings *hs) {
         ".hs-page-title { font-size: 21px; font-weight: 700; color: %s; }\n"
         ".hs-page-sub { font-size: 11.5px; color: %s; margin-bottom: 4px; }\n"
         ".hs-group-lbl { font-size: 11.5px; font-weight: 700; color: %s; margin-top: 8px; margin-bottom: 2px; padding-left: 4px; }\n"
-        ".hs-card { background-color: %s; border: 1px solid %s; border-radius: 16px; padding: 12px 16px; }\n"
+        ".hs-card { background-color: %s; border: 1px solid %s; border-radius: 14px; padding: 6px 8px; }\n"
         ".hs-row-title { font-size: 13px; font-weight: 600; color: %s; }\n"
         ".hs-row-sub { font-size: 11px; color: %s; }\n"
-        ".hs-sep { background-color: %s; min-height: 1px; margin: 8px 0; }\n"
-        ".hs-drill-btn { padding: 4px 2px; border-radius: 10px; background-color: transparent; border: none; box-shadow: none; color: %s; }\n"
+        ".hs-sep { background-color: %s; min-height: 1px; margin: 2px 6px; }\n"
+        ".hs-drill-btn { padding: 6px 12px; margin: 0; border-radius: 10px; background-color: transparent; border: none; box-shadow: none; color: %s; }\n"
         ".hs-drill-btn:hover { background-color: %s; }\n"
-        ".hs-drill-arr { font-size: 18px; font-weight: 700; color: %s; padding-left: 6px; }\n"
+        ".hs-drill-arr { font-size: 18px; font-weight: 700; color: %s; padding-left: 8px; padding-right: 2px; }\n"
         ".hs-btn { padding: 7px 14px; border-radius: 14px; background-color: %s; border: 1px solid %s; color: %s; font-size: 12px; font-weight: 600; box-shadow: none; }\n"
         ".hs-btn:hover { background-color: %s; border-color: %s; }\n"
         ".hs-btn.primary { background-color: %s; border-color: %s; color: #ffffff; }\n"
         ".hs-btn.danger:hover { background-color: #dc2626; border-color: #dc2626; color: #ffffff; }\n"
+        ".hs-btn:disabled { opacity: 0.42; }\n"
+        "#hikmah-settings-win progressbar trough { min-height: 10px; border-radius: 6px; }\n"
+        "#hikmah-settings-win progressbar progress { min-height: 10px; border-radius: 6px; background-color: %s; }\n"
         ".hs-theme-card { padding: 16px 14px; border-radius: 14px; background-color: %s; border: 2px solid %s; color: %s; font-size: 13.5px; font-weight: 700; box-shadow: none; }\n"
         ".hs-theme-card.selected { border-color: %s; background-color: %s; color: #ffffff; }\n"
         ".hs-pack-list { background-color: %s; border: 1px solid %s; border-radius: 10px; }\n"
@@ -472,7 +659,8 @@ void hs_apply_app_css(HikmahSettings *hs) {
         ".hs-pack-list row:selected label { color: #ffffff; }\n"
         ".hs-badge { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background-color: %s; color: #ffffff; }\n"
         ".hs-err-lbl { font-size: 11.5px; font-weight: 600; color: #ef4444; }\n"
-        "#hs-app-bottom-bar { background-color: %s; border-top: 1px solid %s; }\n"
+        ".hs-ok-lbl { color: #22c55e; font-weight: 700; }\n"
+        "#hs-app-bottom-bar { background-color: transparent; border: none; }\n"
         "#hikmah-settings-win scrollbar { background-color: transparent; border: none; min-width: 7px; min-height: 7px; -GtkScrollbar-has-backward-stepper: 0; -GtkScrollbar-has-forward-stepper: 0; }\n"
         "#hikmah-settings-win scrollbar trough { background-color: transparent; border: none; min-width: 7px; }\n"
         "#hikmah-settings-win scrollbar slider { background-color: %s; border: none; border-radius: 4px; min-width: 5px; min-height: 28px; margin: 1px; }\n"
@@ -482,7 +670,7 @@ void hs_apply_app_css(HikmahSettings *hs) {
         btn_bg, bdr, fg, btn_hov,
         fg,
         side_bg, bdr,
-        inp_bg, fg, bdr, accent,
+        inp_bg, bdr, accent, fg_sub, btn_bg, fg, inp_bg, fg, bdr, accent,
         fg, btn_bg, accent,
         bdr, fg, fg_sub,
         accent,
@@ -493,10 +681,10 @@ void hs_apply_app_css(HikmahSettings *hs) {
         fg, btn_bg, fg_sub,
         btn_bg, bdr, fg, btn_hov, accent,
         accent, accent,
+        accent,
         btn_bg, bdr, fg,
         accent, accent,
         inp_bg, bdr, accent, accent,
-        side_bg, bdr,
         sb_th, accent
     );
 
@@ -505,12 +693,14 @@ void hs_apply_app_css(HikmahSettings *hs) {
         GdkScreen *scr = gdk_screen_get_default();
         if (scr) {
             gtk_style_context_add_provider_for_screen(
-                scr, GTK_STYLE_PROVIDER(hs->css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+                scr, GTK_STYLE_PROVIDER(hs->css_provider), GTK_STYLE_PROVIDER_PRIORITY_USER + 1);
         }
     }
     gtk_css_provider_load_from_data(hs->css_provider, css, -1, NULL);
     g_free(css);
 
+    hs_palette_refresh_ui(hs);
+    hs_power_refresh_ui(hs);
     if (hs->disp_dark_btn && hs->disp_light_btn) {
         GtkStyleContext *dsc = gtk_widget_get_style_context(hs->disp_dark_btn);
         GtkStyleContext *lsc = gtk_widget_get_style_context(hs->disp_light_btn);
@@ -528,7 +718,7 @@ GtkWidget *hs_make_group_lbl(const char *text) {
 }
 
 GtkWidget *hs_make_card(void) {
-    GtkWidget *b = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    GtkWidget *b = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     gtk_style_context_add_class(gtk_widget_get_style_context(b), "hs-card");
     return b;
 }
@@ -555,8 +745,17 @@ GtkWidget *hs_make_row_text(const char *title, const char *sub) {
     return col;
 }
 
-GtkWidget *hs_make_switch_row(const char *title, const char *sub, bool active, GCallback cb, gpointer data) {
-    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+GtkWidget *hs_make_icon_switch_row(const char *icon_name, const char *title, const char *sub,
+                                   bool active, GCallback cb, gpointer data) {
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_style_context_add_class(gtk_widget_get_style_context(row), "hs-switch-row");
+    gtk_widget_set_margin_start(row, 12);
+    gtk_widget_set_margin_end(row, 12);
+    gtk_widget_set_margin_top(row, 6);
+    gtk_widget_set_margin_bottom(row, 6);
+    if (icon_name && icon_name[0]) {
+        gtk_box_pack_start(GTK_BOX(row), hs_make_icon(icon_name, 20), FALSE, FALSE, 0);
+    }
     gtk_box_pack_start(GTK_BOX(row), hs_make_row_text(title, sub), TRUE, TRUE, 0);
     GtkWidget *sw = gtk_switch_new();
     gtk_switch_set_active(GTK_SWITCH(sw), active ? TRUE : FALSE);
@@ -564,6 +763,10 @@ GtkWidget *hs_make_switch_row(const char *title, const char *sub, bool active, G
     g_signal_connect(sw, "state-set", cb, data);
     gtk_box_pack_end(GTK_BOX(row), sw, FALSE, FALSE, 0);
     return row;
+}
+
+GtkWidget *hs_make_switch_row(const char *title, const char *sub, bool active, GCallback cb, gpointer data) {
+    return hs_make_icon_switch_row(NULL, title, sub, active, cb, data);
 }
 
 GtkWidget *hs_make_drill_row(const char *icon_name, const char *title, const char *sub,
@@ -670,8 +873,22 @@ static void probe_hardware(HikmahSettings *hs) {
         closedir(d);
     }
     hs->has_brightness = false;
+    hs->backlight_dir[0] = 0;
     if ((d = opendir("/sys/class/backlight")) != NULL) {
-        while ((de = readdir(d)) != NULL) if (de->d_name[0] != '.') { hs->has_brightness = true; break; }
+        while ((de = readdir(d)) != NULL) {
+            if (de->d_name[0] != '.') {
+                hs->has_brightness = true;
+                snprintf(hs->backlight_dir, sizeof(hs->backlight_dir), "/sys/class/backlight/%.200s", de->d_name);
+                char cur_s[32] = "", max_s[32] = "", cp[300], mp[300];
+                snprintf(cp, sizeof(cp), "cat %s/brightness 2>/dev/null || true", hs->backlight_dir);
+                snprintf(mp, sizeof(mp), "cat %s/max_brightness 2>/dev/null || true", hs->backlight_dir);
+                hs_run_capture(cp, cur_s, sizeof(cur_s));
+                hs_run_capture(mp, max_s, sizeof(max_s));
+                long cv = atol(cur_s), mv = atol(max_s);
+                if (mv > 0 && cv > 0) hs->brightness_pct = (int)((cv * 100L + mv / 2) / mv);
+                break;
+            }
+        }
         closedir(d);
     }
 }
@@ -693,6 +910,11 @@ static void scan_xfce_modules(HikmahSettings *hs) {
             strcasestr(de->d_name, "panel") != NULL ||
             strcasestr(de->d_name, "settings-manager") != NULL ||
             strcasestr(de->d_name, "about") != NULL ||
+            strcasestr(de->d_name, "settings-editor") != NULL ||
+            strcasestr(de->d_name, "notifyd") != NULL ||
+            strcasestr(de->d_name, "pavucontrol") != NULL ||
+            strcasestr(de->d_name, "mime-settings") != NULL ||
+            strcasestr(de->d_name, "default-applications") != NULL ||
             strcasestr(de->d_name, "hikmah-settings") != NULL) continue;
 
         char fpath[512];
@@ -933,6 +1155,7 @@ static void open_nav_entry(HikmahSettings *hs, int idx, bool enter_mobile) {
         hs_stop_child_in_box(hs->xfce_socket_wrap, &hs->xfce_cur_socket, &hs->xfce_child_pid);
         gtk_stack_set_visible_child_name(GTK_STACK(hs->page_stack), ne->key);
         if (strcmp(ne->key, "connections") == 0) hs_connections_on_enter(hs);
+        else if (strcmp(ne->key, "wallpaper") == 0) hs_wallpaper_on_enter(hs);
         else if (strcmp(ne->key, "apps") == 0)   hs_apps_on_enter(hs);
         else if (strcmp(ne->key, "display") == 0 && hs->disp_stack) gtk_stack_set_visible_child_name(GTK_STACK(hs->disp_stack), "main");
         else if (strcmp(ne->key, "general") == 0 && hs->gen_stack)  gtk_stack_set_visible_child_name(GTK_STACK(hs->gen_stack), "main");
@@ -953,6 +1176,15 @@ static void on_search_changed(GtkEntry *e, gpointer d) {
     HikmahSettings *hs = (HikmahSettings *)d;
     const char *q = gtk_entry_get_text(e);
     bool empty = (!q || !q[0]);
+    if (hs->search_clear_btn) {
+        if (empty) gtk_widget_hide(hs->search_clear_btn);
+        else gtk_widget_show(hs->search_clear_btn);
+    }
+    for (int i = 0; i < hs->hr_count; i++) {
+        if (!hs->hr_rows[i]) continue;
+        if (empty) gtk_widget_show(hs->hr_rows[i]);
+        else gtk_widget_hide(hs->hr_rows[i]);
+    }
     for (int i = 0; i < hs->nav_count; i++) {
         NavEntry *ne = &hs->navs[i];
         if (!ne->row) continue;
@@ -963,6 +1195,13 @@ static void on_search_changed(GtkEntry *e, gpointer d) {
     }
 }
 
+static void on_search_clear_clicked(GtkWidget *b, gpointer d) {
+    (void)b;
+    HikmahSettings *hs = (HikmahSettings *)d;
+    if (hs->search_entry) gtk_entry_set_text(GTK_ENTRY(hs->search_entry), "");
+    if (hs->win) gtk_window_set_focus(GTK_WINDOW(hs->win), NULL);
+}
+
 static void add_sidebar_hr(HikmahSettings *hs) {
     GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_style_context_add_class(gtk_widget_get_style_context(sep), "hs-nav-hr");
@@ -971,6 +1210,7 @@ static void add_sidebar_hr(HikmahSettings *hs) {
     GtkWidget *lbr = GTK_WIDGET(g_list_last(ch)->data);
     g_list_free(ch);
     gtk_widget_set_sensitive(lbr, FALSE);
+    if (hs->hr_count < 16) hs->hr_rows[hs->hr_count++] = lbr;
 }
 
 static void add_nav(HikmahSettings *hs, const char *key, const char *icon_name, const char *dot_cls,
@@ -1034,9 +1274,38 @@ int main(int argc, char **argv) {
     const char *hd = g_get_home_dir();
     snprintf(hs.user_name,  sizeof(hs.user_name),  "%s", (un && un[0]) ? un : "admin");
     snprintf(hs.home_dir,   sizeof(hs.home_dir),   "%s", (hd && hd[0]) ? hd : "/home/admin");
-    snprintf(hs.os_pretty,  sizeof(hs.os_pretty),  "Hikmah OS " HIKMAH_OS_VER);
-    snprintf(hs.debian_ver, sizeof(hs.debian_ver), "Debian GNU/Linux");
+    snprintf(hs.os_id,      sizeof(hs.os_id),      "linux");
+    snprintf(hs.os_name,    sizeof(hs.os_name),    "Linux");
+    snprintf(hs.os_pretty,  sizeof(hs.os_pretty),  "Linux");
+    snprintf(hs.os_version, sizeof(hs.os_version), "Unknown");
+    snprintf(hs.os_logo,    sizeof(hs.os_logo),    "distributor-logo");
     {
+        FILE *osf = fopen("/etc/os-release", "r");
+        if (osf) {
+            char line[256], ver_id[64] = "", codename[64] = "";
+            while (fgets(line, sizeof(line), osf)) {
+                line[strcspn(line, "\r\n")] = 0;
+                char *eq = strchr(line, '=');
+                if (!eq) continue;
+                *eq = 0; char *v = eq + 1;
+                if (v[0] == '"') v++;
+                size_t vl = strlen(v);
+                if (vl > 0 && v[vl - 1] == '"') v[vl - 1] = 0;
+                if (strcmp(line, "ID") == 0) snprintf(hs.os_id, sizeof(hs.os_id), "%.63s", v);
+                else if (strcmp(line, "NAME") == 0) snprintf(hs.os_name, sizeof(hs.os_name), "%.95s", v);
+                else if (strcmp(line, "PRETTY_NAME") == 0) snprintf(hs.os_pretty, sizeof(hs.os_pretty), "%.127s", v);
+                else if (strcmp(line, "VERSION") == 0) snprintf(hs.os_version, sizeof(hs.os_version), "%.95s", v);
+                else if (strcmp(line, "VERSION_ID") == 0) snprintf(ver_id, sizeof(ver_id), "%.63s", v);
+                else if (strcmp(line, "VERSION_CODENAME") == 0) snprintf(codename, sizeof(codename), "%.63s", v);
+                else if (strcmp(line, "LOGO") == 0 && v[0]) snprintf(hs.os_logo, sizeof(hs.os_logo), "%.127s", v);
+            }
+            fclose(osf);
+            if (strcmp(hs.os_version, "Unknown") == 0) {
+                if (ver_id[0] && codename[0]) snprintf(hs.os_version, sizeof(hs.os_version), "%s (%s)", ver_id, codename);
+                else if (ver_id[0]) snprintf(hs.os_version, sizeof(hs.os_version), "%s", ver_id);
+                else if (codename[0]) snprintf(hs.os_version, sizeof(hs.os_version), "%s", codename);
+            }
+        }
         char dv[64] = "";
         hs_run_capture("cat /etc/debian_version 2>/dev/null || true", dv, sizeof(dv));
         if (dv[0]) snprintf(hs.debian_ver, sizeof(hs.debian_ver), "Debian %s", dv);
@@ -1095,11 +1364,28 @@ int main(int argc, char **argv) {
 
     GtkWidget *sbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_container_set_border_width(GTK_CONTAINER(sbox), 10);
+    GtkWidget *spill = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    gtk_widget_set_name(spill, "hs-search-wrap");
     hs.search_entry = gtk_entry_new();
     gtk_widget_set_name(hs.search_entry, "hs-search");
-    gtk_entry_set_placeholder_text(GTK_ENTRY(hs.search_entry), "🔍  Search settings...");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(hs.search_entry), "Search settings...");
     g_signal_connect(hs.search_entry, "changed", G_CALLBACK(on_search_changed), &hs);
-    gtk_box_pack_start(GTK_BOX(sbox), hs.search_entry, TRUE, TRUE, 0);
+
+    hs.search_clear_btn = gtk_button_new_with_label("×");
+    gtk_button_set_relief(GTK_BUTTON(hs.search_clear_btn), GTK_RELIEF_NONE);
+    gtk_widget_set_tooltip_text(hs.search_clear_btn, "Clear search");
+    gtk_widget_set_no_show_all(hs.search_clear_btn, TRUE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs.search_clear_btn), "hs-search-icon-btn");
+    g_signal_connect(hs.search_clear_btn, "clicked", G_CALLBACK(on_search_clear_clicked), &hs);
+
+    GtkWidget *s_ic = hs_make_icon("edit-find-symbolic", 15);
+    gtk_widget_set_margin_end(s_ic, 6);
+    gtk_widget_set_margin_start(s_ic, 2);
+
+    gtk_box_pack_start(GTK_BOX(spill), hs.search_entry,     TRUE,  TRUE,  0);
+    gtk_box_pack_start(GTK_BOX(spill), hs.search_clear_btn, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(spill),   s_ic,                FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(sbox),  spill, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(hs.sidebar_wrap), sbox, FALSE, FALSE, 0);
 
     GtkWidget *nsc = gtk_scrolled_window_new(NULL, NULL);
@@ -1139,7 +1425,7 @@ int main(int argc, char **argv) {
     add_nav(&hs, "advanced",      "preferences-system-symbolic",            "cat-amber",  "Advanced features",   "Super Shortcut, Compositor & Services",  "advanced features super shortcut compositor services", false, -1);
     add_sidebar_hr(&hs);
     add_nav(&hs, "accounts",      "system-users-symbolic",                  "cat-teal",   "Accounts and backup", "User, Password, Privacy & Backup",       "accounts user password privacy chmod 700 backup", false, -1);
-    add_nav(&hs, "updates",       "software-update-available-symbolic",     "cat-blue",   "Software update",     "APT System Updates & Shell Restart",     "software update upgrade restart shell", false, -1);
+    add_nav(&hs, "updates",       "software-update-available-symbolic",     "cat-blue",   "Software update",     "System Updates & Shell Restart",         "software update upgrade restart shell", false, -1);
     add_nav(&hs, "about",         "help-about-symbolic",                    "cat-slate",  "About PC",            "Status, Storage & Software Information", "about pc specs debian kernel software information", false, -1);
 
     /* Build Pages (build Apps before General so Per-App Languages combo gets populated!) */
@@ -1183,7 +1469,7 @@ int main(int argc, char **argv) {
         FALSE, FALSE, 4);
     GtkWidget *pw_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     hs.xfce_pass_entry = gtk_entry_new();
-    gtk_widget_set_name(hs.xfce_pass_entry, "hs-search");
+    gtk_style_context_add_class(gtk_widget_get_style_context(hs.xfce_pass_entry), "hs-field");
     gtk_entry_set_visibility(GTK_ENTRY(hs.xfce_pass_entry), FALSE);
     gtk_entry_set_placeholder_text(GTK_ENTRY(hs.xfce_pass_entry), "Enter administrator password...");
     g_signal_connect(hs.xfce_pass_entry, "key-press-event", G_CALLBACK(on_wm_pass_key), &hs);
@@ -1234,6 +1520,10 @@ int main(int argc, char **argv) {
     gtk_widget_hide(hs.top_bar);
     gtk_widget_hide(hs.xfce_lock_box);
     gtk_widget_hide(hs.xfce_back_btn);
+    gtk_widget_hide(hs.search_clear_btn);
+    if (hs.upd_install_btn) gtk_widget_hide(hs.upd_install_btn);
+    if (hs.upd_spinner) gtk_widget_hide(hs.upd_spinner);
+    if (hs.apps_spinner) gtk_widget_hide(hs.apps_spinner);
     if (target < hs.nav_count && hs.navs[target].row) {
         gtk_list_box_select_row(GTK_LIST_BOX(hs.nav_list), GTK_LIST_BOX_ROW(hs.navs[target].row));
         open_nav_entry(&hs, target, false);
