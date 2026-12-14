@@ -360,7 +360,8 @@ static GdkPixbuf *crop_square(GdkPixbuf *src, int size) {
 }
 
 GdkPixbuf *hg_get_thumb(GalApp *app, const MediaItem *it, int size) {
-    char key[1100], tpath[768];
+    if (!app || !it || !it->fullpath[0]) return NULL;
+    char key[1200], tpath[800];
     snprintf(key, sizeof(key), "%s|%ld|%ld|%d", it->fullpath, (long)it->mtime, (long)it->size, size);
     snprintf(tpath, sizeof(tpath), "%s/%016llx.jpg", app->thumb_dir, (unsigned long long)fnv1a_str(key));
 
@@ -379,7 +380,7 @@ GdkPixbuf *hg_get_thumb(GalApp *app, const MediaItem *it, int size) {
         if (sq) gdk_pixbuf_save(sq, tpath, "jpeg", NULL, "quality", "82", NULL);
         return sq;
     } else {
-        char cmd[2200];
+        char cmd[4600];
         snprintf(cmd, sizeof(cmd),
             "ffmpeg -y -ss 00:00:01 -i \"%s\" -vframes 1 -vf \"scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d\" \"%s\" >/dev/null 2>&1 "
             "|| ffmpeg -y -i \"%s\" -vframes 1 -vf \"scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d\" \"%s\" >/dev/null 2>&1",
@@ -532,7 +533,7 @@ bool hg_create_album(GalApp *app, const char *album_name, char *out_dir, size_t 
     }
     clean[j] = '\0';
     if (!clean[0]) return false;
-    char dir[768];
+    char dir[1120];
     snprintf(dir, sizeof(dir), "%s/%s", app->pic_dir, clean);
     if (mkdir(dir, 0755) != 0 && errno != EEXIST) return false;
     if (out_dir && n > 0) snprintf(out_dir, n, "%s", dir);
@@ -587,11 +588,11 @@ static bool restore_from_special(GalApp *app, const char *stored_path) {
     const char *us = strchr(raw, '_');
     const char *fn = (us && us[1]) ? (us + 1) : raw;
 
-    char dst[1024];
+    char dst[1160];
     if (orig[0]) {
-        snprintf(dst, sizeof(dst), "%s", orig);
+        snprintf(dst, sizeof(dst), "%.1159s", orig);
         if (access(dst, F_OK) == 0) {
-            char dir[768];
+            char dir[1120];
             snprintf(dir, sizeof(dir), "%s", orig);
             char *dls = strrchr(dir, '/');
             if (dls) *dls = '\0';

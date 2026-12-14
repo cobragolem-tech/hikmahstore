@@ -178,7 +178,7 @@ static bool pick_album_dir_dialog(GalApp *app, const char *title, char *out_dir,
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo), lbl);
         dcnt++;
     }
-    gtk_combo_box_set_active(GTK_COMBO_BOX_TEXT(combo), 0);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(combo), 0);
 
     gtk_box_pack_start(GTK_BOX(vb), gtk_label_new("Choose destination album:"), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(vb), combo, FALSE, FALSE, 0);
