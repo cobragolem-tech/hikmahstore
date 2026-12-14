@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-14T16:20:48Z",
+  "updated_utc": "2026-12-14T16:20:49Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -39,6 +39,18 @@
       "icon": "",
       "size_bytes": 63872,
       "sha256": "8ea116f44181e3078e6162cce4e3f0945901785e92502e2f72a2609ddca28d12"
+    },
+    {
+      "id": "hikmah-startmenu",
+      "name": "Hikmah Start Menu",
+      "version": "2.8.7",
+      "category": "System",
+      "arch": "amd64",
+      "description": "Metro Classic Start Menu for Hikmah OS 2.0",
+      "package": "pool/hikmah-startmenu_2.8.7_amd64.hik",
+      "icon": "",
+      "size_bytes": 58300,
+      "sha256": "3cdbfe70bf57702b70d40b5746eec38d65ab8f5f1edfe7e661ff0b6e28027cd0"
     },
     {
       "id": "hikmah-taskbar",
