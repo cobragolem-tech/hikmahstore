@@ -1,12 +1,12 @@
 {
   "id": "hikmah-snip",
   "name": "Snipping Tool",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "category": "Utility",
   "arch": "amd64",
-  "description": "Windows 10/11 style Override-Redirect Screen Capture with Crisp Vector Icons, 2x Magnifier & OCR",
-  "package": "pool/hikmah-snip_1.0.1_amd64.hik",
+  "description": "Windows 10/11 style Override-Redirect Screen Capture with 3s/5s/10s Timer Dropdown, Crisp Vector Icons, 2x Magnifier & OCR",
+  "package": "pool/hikmah-snip_1.0.2_amd64.hik",
   "icon": "",
-  "size_bytes": 21556,
-  "sha256": "1194988b9a712049857fefabf7b1e8e0424267e1a66ab111d3bbe00bfd1c51a1"
+  "size_bytes": 22404,
+  "sha256": "36134dac774ca68dbc725500ca89fab0180c75a5a684e05be5585c65d8a781cf"
 }

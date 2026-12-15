@@ -21,7 +21,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 
-#define HS_VER            "1.0.1"
+#define HS_VER            "1.0.2"
 #define HS_DEFAULT_ACCENT "#0078d7"
 #define HS_MAX_WINS       128
 #define HS_MAX_FREE_PTS   4096
@@ -49,11 +49,14 @@ typedef struct {
     GtkWidget *btn_autosave;
     GtkWidget *lbl_delay;
     GtkWidget *lbl_autosave;
+    GtkWidget *delay_pop;
+    GtkWidget *delay_opt_btns[4];
 
     /* Countdown overlay widgets */
     GtkWidget *cd_win;
     GtkWidget *cd_lbl;
     int cd_remain;
+    guint cd_tid;
 
     /* Toast notification widgets */
     GtkWidget *toast_win;

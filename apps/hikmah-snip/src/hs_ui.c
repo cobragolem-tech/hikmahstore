@@ -265,6 +265,12 @@ static void ui_apply_css(SnipApp *app) {
         "button.hs-t-x:hover { background-color: rgba(229,57,53,0.22); color: #ff5c63; }\n"
         "progressbar.hs-prog trough { background-color: rgba(128,128,128,0.16); min-height: 3px; border-radius: 99px; border: none; }\n"
         "progressbar.hs-prog progress { background-color: %s; min-height: 3px; border-radius: 99px; border: none; }\n"
+        "popover.hs-delay-pop { background-color: rgba(20,23,31,0.97); border: 1px solid rgba(255,255,255,0.18); border-radius: 12px; padding: 6px; }\n"
+        "button.hs-pop-item { background-color: transparent; background-image: none; color: #e5e7eb; border: none; border-radius: 8px; padding: 7px 14px; font-size: 12.5px; font-weight: 600; min-width: 138px; }\n"
+        "button.hs-pop-item:hover { background-color: rgba(255,255,255,0.12); color: #ffffff; }\n"
+        "button.hs-pop-active { background-color: %s; color: %s; }\n"
+        "button.hs-pop-active:hover { background-color: %s; color: %s; }\n"
+        ".hs-cd-sub { color: #9aa1b0; font-size: 11.5px; font-weight: 600; padding-bottom: 10px; }\n"
         "button:focus { outline: none; }\n",
         accent, acc_fg, accent, acc_fg,
         accent,
@@ -274,7 +280,8 @@ static void ui_apply_css(SnipApp *app) {
         card_hv, fg, bdr, accent, acc_fg, accent,
         accent, acc_fg, accent,
         sub,
-        accent
+        accent,
+        accent, acc_fg, accent, acc_fg
     );
 
     if (!app->css_prov) {
@@ -299,6 +306,7 @@ static void finish_with_pixbuf(SnipApp *app, GdkPixbuf *pb) {
         gtk_widget_hide(app->ov_win);
         gtk_widget_destroy(app->ov_win);
         app->ov_win = NULL;
+        app->delay_pop = NULL;
     }
 
     hs_copy_png_to_clipboard(app, app->result_pb);
@@ -654,17 +662,67 @@ static void on_mode_btn_clicked(GtkButton *b, gpointer data) {
     set_snip_mode((SnipApp *)data, m);
 }
 
+static void sync_delay_opt_styles(SnipApp *app) {
+    const int vals[4] = { 0, 3, 5, 10 };
+    for (int i = 0; i < 4; i++) {
+        if (!app->delay_opt_btns[i]) continue;
+        GtkStyleContext *sc = gtk_widget_get_style_context(app->delay_opt_btns[i]);
+        if (app->delay_sec == vals[i]) gtk_style_context_add_class(sc, "hs-pop-active");
+        else                           gtk_style_context_remove_class(sc, "hs-pop-active");
+    }
+}
+
+static void on_delay_opt_clicked(GtkButton *b, gpointer data) {
+    SnipApp *app = (SnipApp *)data;
+    int secs = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "delay-sec"));
+    app->delay_sec = secs;
+    if (app->delay_pop) gtk_popover_popdown(GTK_POPOVER(app->delay_pop));
+
+    if (secs > 0) {
+        hs_ungrab_overlay(app);
+        if (app->ov_win) {
+            gtk_widget_hide(app->ov_win);
+            gtk_widget_destroy(app->ov_win);
+            app->ov_win = NULL;
+            app->delay_pop = NULL;
+        }
+        start_delay_countdown(app, secs);
+    } else {
+        if (app->lbl_delay) gtk_label_set_text(GTK_LABEL(app->lbl_delay), "0s ▾");
+        sync_delay_opt_styles(app);
+    }
+}
+
 static void on_delay_btn_clicked(GtkButton *b, gpointer data) {
     (void)b;
     SnipApp *app = (SnipApp *)data;
-    int next = (app->delay_sec == 0) ? 3 : ((app->delay_sec == 3) ? 5 : 0);
-    app->delay_sec = next;
-    if (next > 0) {
-        hs_ungrab_overlay(app); if (app->ov_win) { gtk_widget_hide(app->ov_win); gtk_widget_destroy(app->ov_win); app->ov_win = NULL; }
-        start_delay_countdown(app, next);
-    } else if (app->lbl_delay) {
-        gtk_label_set_text(GTK_LABEL(app->lbl_delay), "0s");
+    if (!app->delay_pop) {
+        app->delay_pop = gtk_popover_new(app->btn_delay);
+        gtk_popover_set_position(GTK_POPOVER(app->delay_pop), GTK_POS_BOTTOM);
+        gtk_popover_set_constrain_to(GTK_POPOVER(app->delay_pop), GTK_POPOVER_CONSTRAINT_WINDOW);
+        gtk_popover_set_modal(GTK_POPOVER(app->delay_pop), TRUE);
+        gtk_style_context_add_class(gtk_widget_get_style_context(app->delay_pop), "hs-delay-pop");
+
+        GtkWidget *vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+        const char *lbls[4] = { "No Delay (0s)", "3 Seconds", "5 Seconds", "10 Seconds" };
+        const int   vals[4] = { 0, 3, 5, 10 };
+        for (int i = 0; i < 4; i++) {
+            GtkWidget *ob = gtk_button_new_with_label(lbls[i]);
+            gtk_widget_set_can_focus(ob, FALSE);
+            GtkWidget *ch = gtk_bin_get_child(GTK_BIN(ob));
+            if (GTK_IS_LABEL(ch)) gtk_label_set_xalign(GTK_LABEL(ch), 0.0f);
+            gtk_style_context_add_class(gtk_widget_get_style_context(ob), "hs-pop-item");
+            g_object_set_data(G_OBJECT(ob), "delay-sec", GINT_TO_POINTER(vals[i]));
+            g_signal_connect(ob, "clicked", G_CALLBACK(on_delay_opt_clicked), app);
+            gtk_box_pack_start(GTK_BOX(vb), ob, FALSE, FALSE, 0);
+            app->delay_opt_btns[i] = ob;
+        }
+        gtk_container_add(GTK_CONTAINER(app->delay_pop), vb);
+        gtk_widget_show_all(vb);
     }
+    sync_delay_opt_styles(app);
+    if (gtk_widget_get_visible(app->delay_pop)) gtk_popover_popdown(GTK_POPOVER(app->delay_pop));
+    else                                        gtk_popover_popup(GTK_POPOVER(app->delay_pop));
 }
 
 static void on_autosave_toggled(GtkButton *b, gpointer data) {
@@ -683,7 +741,15 @@ static void on_ov_cancel_btn(GtkButton *b, gpointer data) { (void)b; hs_ungrab_o
 static gboolean on_ov_key(GtkWidget *w, GdkEventKey *ev, gpointer data) {
     (void)w;
     SnipApp *app = (SnipApp *)data;
-    if (ev->keyval == GDK_KEY_Escape) { hs_ungrab_overlay(app); gtk_main_quit(); return TRUE; }
+    if (ev->keyval == GDK_KEY_Escape) {
+        if (app->delay_pop && gtk_widget_get_visible(app->delay_pop)) {
+            gtk_popover_popdown(GTK_POPOVER(app->delay_pop));
+            return TRUE;
+        }
+        hs_ungrab_overlay(app);
+        gtk_main_quit();
+        return TRUE;
+    }
     if (ev->keyval == GDK_KEY_1) { set_snip_mode(app, SNIP_RECT); return TRUE; }
     if (ev->keyval == GDK_KEY_2) { set_snip_mode(app, SNIP_FREE); return TRUE; }
     if (ev->keyval == GDK_KEY_3) { set_snip_mode(app, SNIP_WIN);  return TRUE; }
@@ -708,6 +774,7 @@ static gboolean on_cd_tick(gpointer data) {
     SnipApp *app = (SnipApp *)data;
     app->cd_remain--;
     if (app->cd_remain <= 0) {
+        app->cd_tid = 0;
         if (app->cd_win) { gtk_widget_hide(app->cd_win); gtk_widget_destroy(app->cd_win); app->cd_win = NULL; }
         g_timeout_add(120, on_post_cd_capture, app);
         return G_SOURCE_REMOVE;
@@ -718,32 +785,48 @@ static gboolean on_cd_tick(gpointer data) {
     return G_SOURCE_CONTINUE;
 }
 
+static gboolean on_cd_cancel_click(GtkWidget *w, GdkEventButton *ev, gpointer data) {
+    (void)w; (void)ev;
+    SnipApp *app = (SnipApp *)data;
+    if (app->cd_tid > 0) { g_source_remove(app->cd_tid); app->cd_tid = 0; }
+    if (app->cd_win) { gtk_widget_hide(app->cd_win); gtk_widget_destroy(app->cd_win); app->cd_win = NULL; }
+    gtk_main_quit();
+    return TRUE;
+}
+
 static void start_delay_countdown(SnipApp *app, int secs) {
     app->cd_remain = secs;
     app->cd_win = gtk_window_new(GTK_WINDOW_POPUP);
     hs_set_rgba_visual(app->cd_win);
     gtk_widget_set_name(app->cd_win, "hs-cd-win");
     gtk_window_set_keep_above(GTK_WINDOW(app->cd_win), TRUE);
+    gtk_widget_add_events(app->cd_win, GDK_BUTTON_PRESS_MASK);
+    g_signal_connect(app->cd_win, "button-press-event", G_CALLBACK(on_cd_cancel_click), app);
 
-    GtkWidget *cd_card = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    GtkWidget *cd_card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_style_context_add_class(gtk_widget_get_style_context(cd_card), "hs-cd-card");
     char b[32];
     snprintf(b, sizeof(b), "Snip in %d...", secs);
     app->cd_lbl = gtk_label_new(b);
     gtk_style_context_add_class(gtk_widget_get_style_context(app->cd_lbl), "hs-cd-lbl");
-    gtk_box_pack_start(GTK_BOX(cd_card), app->cd_lbl, TRUE, TRUE, 0);
+    GtkWidget *cd_sub = gtk_label_new("Click to cancel");
+    gtk_style_context_add_class(gtk_widget_get_style_context(cd_sub), "hs-cd-sub");
+
+    gtk_box_pack_start(GTK_BOX(cd_card), app->cd_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(cd_card), cd_sub,      FALSE, FALSE, 0);
     gtk_container_add(GTK_CONTAINER(app->cd_win), cd_card);
     gtk_widget_show_all(app->cd_win);
 
-    int cw = 220, ch = 80;
+    int cw = 230, ch = 96;
     gtk_window_get_size(GTK_WINDOW(app->cd_win), &cw, &ch);
     gtk_window_move(GTK_WINDOW(app->cd_win), (app->scr_w - cw) / 2, 42);
-    g_timeout_add(1000, on_cd_tick, app);
+    app->cd_tid = g_timeout_add(1000, on_cd_tick, app);
 }
 
 /* ==================== BUILD & SHOW FROZEN OVERLAY ==================== */
 static void ui_show_overlay(SnipApp *app) {
     if (!app->screen_pb) { gtk_main_quit(); return; }
+    app->delay_pop = NULL;
 
     /* GTK_WINDOW_POPUP = X11 Override-Redirect -> ALWAYS stacks ABOVE Taskbar & Start Menu! */
     app->ov_win = gtk_window_new(GTK_WINDOW_POPUP);
@@ -790,9 +873,9 @@ static void ui_show_overlay(SnipApp *app) {
     gtk_box_pack_start(GTK_BOX(app->bar_box), sep1, FALSE, FALSE, 2);
 
     char dlbl[16];
-    snprintf(dlbl, sizeof(dlbl), "%ds", app->delay_sec);
+    snprintf(dlbl, sizeof(dlbl), "%ds ▾", app->delay_sec);
     app->btn_delay = make_icon_btn(HS_IC_TIME, dlbl, &app->lbl_delay);
-    gtk_widget_set_tooltip_text(app->btn_delay, "Delay capture (cycles 0s / 3s / 5s)");
+    gtk_widget_set_tooltip_text(app->btn_delay, "Delay Timer (0s / 3s / 5s / 10s)");
     gtk_style_context_add_class(gtk_widget_get_style_context(app->btn_delay), "hs-mode-btn");
     g_signal_connect(app->btn_delay, "clicked", G_CALLBACK(on_delay_btn_clicked), app);
     gtk_box_pack_start(GTK_BOX(app->bar_box), app->btn_delay, FALSE, FALSE, 0);
