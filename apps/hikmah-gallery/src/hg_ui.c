@@ -76,6 +76,10 @@ static void ui_apply_css(GalApp *app) {
         "button.hg-nav-arrow { background-color: rgba(0,0,0,0.50); background-image: none; color: #ffffff; border: none; border-radius: 999px; min-width: 44px; min-height: 44px; font-size: 20px; font-weight: 700; }\n"
         "button.hg-nav-arrow:hover { background-color: rgba(0,0,0,0.80); }\n"
         ".hg-vid-dock { background-color: #16181e; border-top: 1px solid %s; padding: 8px 16px 12px 16px; }\n"
+        ".hg-fs-topbar { background-color: rgba(18,20,26,0.94); border-bottom: 1px solid rgba(255,255,255,0.10); padding: 6px 12px; min-height: 40px; }\n"
+        "button.hg-pop-item { background-color: transparent; background-image: none; border: none; border-radius: 7px; padding: 7px 12px; font-size: 13px; }\n"
+        "button.hg-pop-item:hover { background-color: rgba(128,128,128,0.22); }\n"
+        "button.hg-zoom-btn { min-width: 30px; min-height: 28px; padding: 0; border-radius: 999px; font-size: 15px; font-weight: 800; }\n"
         "button.hg-vid-play-btn { background-color: %s; background-image: none; color: #ffffff; border: none; border-radius: 999px; min-width: 40px; min-height: 40px; padding: 0; box-shadow: 0 3px 10px rgba(0,0,0,0.35); }\n"
         "button.hg-vid-play-btn:hover { background-color: #2b88ff; }\n"
         "scale.hg-vid-seek { padding: 4px 0; }\n"
@@ -966,14 +970,15 @@ static GtkWidget *make_media_tile(GalApp *app, int fpos) {
     g_signal_connect(evb, "button-press-event", G_CALLBACK(on_tile_press), app);
 
     GtkWidget *frame = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_set_size_request(frame, HG_THUMB_SZ + 12, HG_THUMB_SZ + 12);
+    int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
+    gtk_widget_set_size_request(frame, tsz + 12, tsz + 12);
     gtk_style_context_add_class(gtk_widget_get_style_context(frame), "hg-tile");
     if (it->selected) gtk_style_context_add_class(gtk_widget_get_style_context(frame), "hg-tile-sel");
 
     GtkWidget *ov = gtk_overlay_new();
-    gtk_widget_set_size_request(ov, HG_THUMB_SZ, HG_THUMB_SZ);
+    gtk_widget_set_size_request(ov, tsz, tsz);
 
-    GdkPixbuf *pb = hg_get_thumb(app, it, HG_THUMB_SZ);
+    GdkPixbuf *pb = hg_get_thumb(app, it, tsz);
     GtkWidget *img;
     if (pb) {
         img = gtk_image_new_from_pixbuf(pb);
@@ -981,7 +986,7 @@ static GtkWidget *make_media_tile(GalApp *app, int fpos) {
     } else {
         img = gtk_image_new_from_icon_name(it->kind == MEDIA_VIDEO ? "video-x-generic" : "image-x-generic", GTK_ICON_SIZE_DIALOG);
     }
-    gtk_widget_set_size_request(img, HG_THUMB_SZ, HG_THUMB_SZ);
+    gtk_widget_set_size_request(img, tsz, tsz);
     gtk_container_add(GTK_CONTAINER(ov), img);
 
     GtkWidget *wash = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -1034,6 +1039,34 @@ static GtkWidget *make_media_tile(GalApp *app, int fpos) {
     return evb;
 }
 
+static int calc_grid_cols(GalApp *app, int card_w, int gap) {
+    int aw = app->browse_scroll ? gtk_widget_get_allocated_width(app->browse_scroll) : 0;
+    if (aw < 260 && app->win) {
+        int ww = gtk_widget_get_allocated_width(app->win);
+        aw = app->is_wide ? (ww - SIDEBAR_W) : ww;
+    }
+    if (aw < 260) aw = 780;
+    int usable = aw - 36;
+    int cols = (usable + gap) / (card_w + gap);
+    if (cols < 1) cols = 1;
+    return cols;
+}
+
+static void ui_grid_zoom_delta(GalApp *app, int step) {
+    int cur = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
+    int nv  = (step == 0) ? 156 : (cur + step * 20);
+    if (nv < 96)  nv = 96;
+    if (nv > 280) nv = 280;
+    if (nv == cur && step != 0) return;
+    app->grid_thumb_sz = nv;
+    if (app->lbl_zoom_pct) {
+        char zb[24];
+        snprintf(zb, sizeof(zb), "%d%%", (nv * 100 + 78) / 156);
+        gtk_label_set_text(GTK_LABEL(app->lbl_zoom_pct), zb);
+    }
+    if (!app->in_viewer) ui_render_browse(app);
+}
+
 static void ui_render_browse(GalApp *app) {
     GList *ch = gtk_container_get_children(GTK_CONTAINER(app->content_box));
     for (GList *l = ch; l != NULL; l = l->next) gtk_widget_destroy(GTK_WIDGET(l->data));
@@ -1045,26 +1078,26 @@ static void ui_render_browse(GalApp *app) {
     memset(app->tile_washes, 0, sizeof(app->tile_washes));
     memset(app->tile_checks, 0, sizeof(app->tile_checks));
 
+    int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
+
     if (app->nav == NAV_ALBUMS) {
         char sc[64];
         snprintf(sc, sizeof(sc), "%d album%s", app->album_count, app->album_count == 1 ? "" : "s");
         gtk_label_set_text(GTK_LABEL(app->lbl_subcount), sc);
 
-        GtkWidget *flow = gtk_flow_box_new();
-        gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(flow), GTK_SELECTION_NONE);
-        gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(flow), 12);
-        gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(flow), 12);
-        gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(flow), FALSE);
-        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), 12);
-        gtk_widget_set_hexpand(flow, TRUE);
-        gtk_widget_set_halign(flow, GTK_ALIGN_FILL);
+        int cols = calc_grid_cols(app, tsz + 20, 10);
+        app->last_grid_cols = cols;
+
+        GtkWidget *grid = gtk_grid_new();
+        gtk_grid_set_row_spacing(GTK_GRID(grid), 10);
+        gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
+        gtk_widget_set_halign(grid, GTK_ALIGN_START);
 
         const char *q = gtk_entry_get_text(GTK_ENTRY(app->search_entry));
         int shown = 0;
 
         for (int i = 0; i < app->album_count; i++) {
             if (q && q[0] && strcasestr(app->albums[i].name, q) == NULL) continue;
-            shown++;
 
             GtkWidget *btn = gtk_button_new();
             gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
@@ -1081,15 +1114,15 @@ static void ui_render_browse(GalApp *app) {
             fake.kind  = app->albums[i].cover_kind;
             fake.mtime = app->albums[i].latest_mtime;
             fake.size  = app->albums[i].cover_size;
-            GdkPixbuf *pb = hg_get_thumb(app, &fake, 158);
+            GdkPixbuf *pb = hg_get_thumb(app, &fake, tsz);
             GtkWidget *img = pb ? gtk_image_new_from_pixbuf(pb) : gtk_image_new_from_icon_name("folder-pictures", GTK_ICON_SIZE_DIALOG);
             if (pb) g_object_unref(pb);
-            gtk_widget_set_size_request(img, 158, 158);
+            gtk_widget_set_size_request(img, tsz, tsz);
 
             GtkWidget *ln = gtk_label_new(app->albums[i].name);
             gtk_label_set_xalign(GTK_LABEL(ln), 0.0f);
             gtk_label_set_ellipsize(GTK_LABEL(ln), PANGO_ELLIPSIZE_END);
-            gtk_label_set_max_width_chars(GTK_LABEL(ln), 18);
+            gtk_label_set_max_width_chars(GTK_LABEL(ln), 16);
 
             char cstr[64];
             snprintf(cstr, sizeof(cstr), "%d item%s", app->albums[i].count, app->albums[i].count == 1 ? "" : "s");
@@ -1101,9 +1134,8 @@ static void ui_render_browse(GalApp *app) {
             gtk_box_pack_start(GTK_BOX(vb), ln, FALSE, FALSE, 0);
             gtk_box_pack_start(GTK_BOX(vb), lc, FALSE, FALSE, 0);
             gtk_container_add(GTK_CONTAINER(btn), vb);
-            gtk_flow_box_insert(GTK_FLOW_BOX(flow), btn, -1);
-            GtkWidget *fbc = gtk_widget_get_parent(btn);
-            if (fbc) { gtk_widget_set_halign(fbc, GTK_ALIGN_START); gtk_widget_set_valign(fbc, GTK_ALIGN_START); }
+            gtk_grid_attach(GTK_GRID(grid), btn, shown % cols, shown / cols, 1, 1);
+            shown++;
         }
 
         if (shown == 0) {
@@ -1112,7 +1144,7 @@ static void ui_render_browse(GalApp *app) {
             gtk_style_context_add_class(gtk_widget_get_style_context(emp), "hg-sub");
             gtk_box_pack_start(GTK_BOX(app->content_box), emp, TRUE, TRUE, 40);
         } else {
-            gtk_box_pack_start(GTK_BOX(app->content_box), flow, FALSE, FALSE, 0);
+            gtk_box_pack_start(GTK_BOX(app->content_box), grid, FALSE, FALSE, 0);
         }
         gtk_widget_show_all(app->content_box);
         return;
@@ -1134,8 +1166,12 @@ static void ui_render_browse(GalApp *app) {
         return;
     }
 
+    int cols = calc_grid_cols(app, tsz + 12, 8);
+    app->last_grid_cols = cols;
+
     char cur_day[64] = "";
-    GtkWidget *cur_flow = NULL;
+    GtkWidget *cur_grid = NULL;
+    int day_idx = 0;
     int cap = app->filtered_count > HG_MAX_RENDER ? HG_MAX_RENDER : app->filtered_count;
     app->rendered_count = cap;
 
@@ -1150,20 +1186,16 @@ static void ui_render_browse(GalApp *app) {
             gtk_style_context_add_class(gtk_widget_get_style_context(dl), "hg-day-hdr");
             gtk_box_pack_start(GTK_BOX(app->content_box), dl, FALSE, FALSE, 0);
 
-            cur_flow = gtk_flow_box_new();
-            gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(cur_flow), GTK_SELECTION_NONE);
-            gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(cur_flow), 10);
-            gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(cur_flow), 10);
-            gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(cur_flow), FALSE);
-            gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(cur_flow), 16);
-            gtk_widget_set_hexpand(cur_flow, TRUE);
-            gtk_widget_set_halign(cur_flow, GTK_ALIGN_FILL);
-            gtk_box_pack_start(GTK_BOX(app->content_box), cur_flow, FALSE, FALSE, 0);
+            cur_grid = gtk_grid_new();
+            gtk_grid_set_row_spacing(GTK_GRID(cur_grid), 8);
+            gtk_grid_set_column_spacing(GTK_GRID(cur_grid), 8);
+            gtk_widget_set_halign(cur_grid, GTK_ALIGN_START);
+            gtk_box_pack_start(GTK_BOX(app->content_box), cur_grid, FALSE, FALSE, 0);
+            day_idx = 0;
         }
         GtkWidget *tile = make_media_tile(app, f);
-        gtk_flow_box_insert(GTK_FLOW_BOX(cur_flow), tile, -1);
-        GtkWidget *fbc = gtk_widget_get_parent(tile);
-        if (fbc) { gtk_widget_set_halign(fbc, GTK_ALIGN_START); gtk_widget_set_valign(fbc, GTK_ALIGN_START); }
+        gtk_grid_attach(GTK_GRID(cur_grid), tile, day_idx % cols, day_idx / cols, 1, 1);
+        day_idx++;
     }
 
     gtk_widget_show_all(app->content_box);
@@ -1343,7 +1375,7 @@ static void ui_rebuild_filmstrip(GalApp *app) {
 
 static void ui_open_viewer(GalApp *app, int fpos) {
     if (fpos < 0 || fpos >= app->filtered_count) return;
-    hg_video_stop(app);
+    if (app->items[app->filtered[fpos]].kind != MEDIA_VIDEO) hg_video_stop(app);
 
     app->view_filtered_pos = fpos;
     app->in_viewer = true;
@@ -1448,11 +1480,6 @@ static void on_sel_done_btn(GtkButton *b, gpointer data) {
 static void on_sel_copy_btn(GtkButton *b, gpointer d) { (void)b; bulk_copy_cut((GalApp *)d, false); }
 static void on_sel_cut_btn(GtkButton *b, gpointer d)  { (void)b; bulk_copy_cut((GalApp *)d, true);  }
 
-static void on_sel_all_mi(GtkMenuItem *mi, gpointer d)     { (void)mi; on_sel_all_btn(NULL, d); }
-static void on_slideshow_mi(GtkMenuItem *mi, gpointer d)   { (void)mi; ui_start_slideshow((GalApp *)d); }
-static void on_dups_mi(GtkMenuItem *mi, gpointer d)        { (void)mi; ui_run_duplicates_tool((GalApp *)d); }
-static void on_refresh_mi(GtkMenuItem *mi, gpointer d)     { (void)mi; GalApp *app = (GalApp *)d; ui_navigate(app, app->nav); }
-static void on_empty_trash_mi(GtkMenuItem *mi, gpointer d) { (void)mi; GalApp *app = (GalApp *)d; hg_empty_trash(app); ui_navigate(app, NAV_TRASH); }
 
 static void on_toggle_select_mode(GtkButton *b, gpointer data) {
     (void)b;
@@ -1469,35 +1496,89 @@ static void on_create_album_btn(GtkButton *b, gpointer data) {
     if (ask_create_album_dialog(app, dir, sizeof(dir))) ui_navigate(app, NAV_ALBUMS);
 }
 
+static void on_pop_zoom_minus(GtkButton *b, gpointer d) { (void)b; ui_grid_zoom_delta((GalApp *)d, -1); }
+static void on_pop_zoom_plus(GtkButton *b, gpointer d)  { (void)b; ui_grid_zoom_delta((GalApp *)d,  1); }
+static void on_pop_zoom_reset(GtkButton *b, gpointer d) { (void)b; ui_grid_zoom_delta((GalApp *)d,  0); }
+
+static void close_more_pop(GalApp *app) {
+    if (app->more_popover) gtk_popover_popdown(GTK_POPOVER(app->more_popover));
+}
+static void on_pop_sel_all(GtkButton *b, gpointer d)    { (void)b; GalApp *a = (GalApp *)d; close_more_pop(a); on_sel_all_btn(NULL, a); }
+static void on_pop_slide(GtkButton *b, gpointer d)      { (void)b; GalApp *a = (GalApp *)d; close_more_pop(a); ui_start_slideshow(a); }
+static void on_pop_dups(GtkButton *b, gpointer d)       { (void)b; GalApp *a = (GalApp *)d; close_more_pop(a); ui_run_duplicates_tool(a); }
+static void on_pop_refresh(GtkButton *b, gpointer d)    { (void)b; GalApp *a = (GalApp *)d; close_more_pop(a); ui_navigate(a, a->nav); }
+static void on_pop_trash(GtkButton *b, gpointer d)      { (void)b; GalApp *a = (GalApp *)d; close_more_pop(a); hg_empty_trash(a); ui_navigate(a, NAV_TRASH); }
+static void on_pop_settings(GtkButton *b, gpointer d)   { (void)b; GalApp *a = (GalApp *)d; close_more_pop(a); on_settings_clicked(NULL, a); }
+
+static GtkWidget *make_pop_row(const char *txt, GCallback cb, GalApp *app) {
+    GtkWidget *btn = gtk_button_new_with_label(txt);
+    gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
+    gtk_widget_set_can_focus(btn, FALSE);
+    GtkWidget *ch = gtk_bin_get_child(GTK_BIN(btn));
+    if (GTK_IS_LABEL(ch)) gtk_label_set_xalign(GTK_LABEL(ch), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(btn), "hg-pop-item");
+    g_signal_connect(btn, "clicked", cb, app);
+    return btn;
+}
+
 static void on_more_menu_btn(GtkButton *b, gpointer data) {
     GalApp *app = (GalApp *)data;
-    GtkWidget *m = gtk_menu_new();
-    gtk_menu_set_reserve_toggle_size(GTK_MENU(m), FALSE);
+    if (app->more_popover) { gtk_widget_destroy(app->more_popover); app->more_popover = NULL; app->lbl_zoom_pct = NULL; }
 
-    GtkWidget *m1 = gtk_menu_item_new_with_label("Select All");
-    g_signal_connect(m1, "activate", G_CALLBACK(on_sel_all_mi), app);
-    GtkWidget *m2 = gtk_menu_item_new_with_label("Start Slideshow");
-    g_signal_connect(m2, "activate", G_CALLBACK(on_slideshow_mi), app);
-    GtkWidget *m3 = gtk_menu_item_new_with_label("Delete Duplicates...");
-    g_signal_connect(m3, "activate", G_CALLBACK(on_dups_mi), app);
-    GtkWidget *mr = gtk_menu_item_new_with_label("Refresh Library");
-    g_signal_connect(mr, "activate", G_CALLBACK(on_refresh_mi), app);
-    GtkWidget *m4 = gtk_menu_item_new_with_label("Settings & Private Vault");
-    g_signal_connect(m4, "activate", G_CALLBACK(on_settings_clicked), app);
+    app->more_popover = gtk_popover_new(GTK_WIDGET(b));
+    gtk_popover_set_position(GTK_POPOVER(app->more_popover), GTK_POS_BOTTOM);
 
-    gtk_menu_shell_append(GTK_MENU_SHELL(m), m1);
-    gtk_menu_shell_append(GTK_MENU_SHELL(m), m2);
-    gtk_menu_shell_append(GTK_MENU_SHELL(m), m3);
-    gtk_menu_shell_append(GTK_MENU_SHELL(m), mr);
+    GtkWidget *vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_widget_set_size_request(vb, 224, -1);
+
+    GtkWidget *zrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *zlbl = gtk_label_new("Zoom");
+    gtk_label_set_xalign(GTK_LABEL(zlbl), 0.0f);
+    gtk_box_pack_start(GTK_BOX(zrow), zlbl, TRUE, TRUE, 4);
+
+    GtkWidget *zm = gtk_button_new_with_label("-");
+    gtk_widget_set_can_focus(zm, FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(zm), "hg-pill-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(zm), "hg-zoom-btn");
+    g_signal_connect(zm, "clicked", G_CALLBACK(on_pop_zoom_minus), app);
+
+    int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
+    char zbuf[24];
+    snprintf(zbuf, sizeof(zbuf), "%d%%", (tsz * 100 + 78) / 156);
+    GtkWidget *zreset = gtk_button_new();
+    gtk_button_set_relief(GTK_BUTTON(zreset), GTK_RELIEF_NONE);
+    gtk_widget_set_can_focus(zreset, FALSE);
+    gtk_widget_set_tooltip_text(zreset, "Reset Zoom (100%)");
+    app->lbl_zoom_pct = gtk_label_new(zbuf);
+    gtk_widget_set_size_request(app->lbl_zoom_pct, 42, -1);
+    gtk_container_add(GTK_CONTAINER(zreset), app->lbl_zoom_pct);
+    g_signal_connect(zreset, "clicked", G_CALLBACK(on_pop_zoom_reset), app);
+
+    GtkWidget *zp = gtk_button_new_with_label("+");
+    gtk_widget_set_can_focus(zp, FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(zp), "hg-pill-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(zp), "hg-zoom-btn");
+    g_signal_connect(zp, "clicked", G_CALLBACK(on_pop_zoom_plus), app);
+
+    gtk_box_pack_end(GTK_BOX(zrow), zp, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(zrow), zreset, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(zrow), zm, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(vb), zrow, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(vb), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 3);
+    gtk_box_pack_start(GTK_BOX(vb), make_pop_row("Select All",               G_CALLBACK(on_pop_sel_all),  app), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(vb), make_pop_row("Start Slideshow",          G_CALLBACK(on_pop_slide),    app), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(vb), make_pop_row("Delete Duplicates...",     G_CALLBACK(on_pop_dups),     app), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(vb), make_pop_row("Refresh Library",          G_CALLBACK(on_pop_refresh),  app), FALSE, FALSE, 0);
     if (app->nav == NAV_TRASH) {
-        GtkWidget *mt = gtk_menu_item_new_with_label("Empty Recycle Bin");
-        g_signal_connect(mt, "activate", G_CALLBACK(on_empty_trash_mi), app);
-        gtk_menu_shell_append(GTK_MENU_SHELL(m), mt);
+        gtk_box_pack_start(GTK_BOX(vb), make_pop_row("Empty Recycle Bin",    G_CALLBACK(on_pop_trash),    app), FALSE, FALSE, 0);
     }
-    gtk_menu_shell_append(GTK_MENU_SHELL(m), gtk_separator_menu_item_new());
-    gtk_menu_shell_append(GTK_MENU_SHELL(m), m4);
-    gtk_widget_show_all(m);
-    gtk_menu_popup_at_widget(GTK_MENU(m), GTK_WIDGET(b), GDK_GRAVITY_SOUTH_EAST, GDK_GRAVITY_NORTH_EAST, NULL);
+    gtk_box_pack_start(GTK_BOX(vb), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 3);
+    gtk_box_pack_start(GTK_BOX(vb), make_pop_row("Settings & Private Vault", G_CALLBACK(on_pop_settings), app), FALSE, FALSE, 0);
+
+    gtk_container_add(GTK_CONTAINER(app->more_popover), vb);
+    gtk_widget_show_all(vb);
+    gtk_popover_popup(GTK_POPOVER(app->more_popover));
 }
 
 static void on_view_prev(GtkButton *b, gpointer d) {
@@ -1555,6 +1636,71 @@ static void on_view_del_btn(GtkButton *b, gpointer d) {
     if (app->filtered_count > 0) ui_open_viewer(app, pos < app->filtered_count ? pos : app->filtered_count - 1);
 }
 
+static void ui_switch_video_step(GalApp *app, int dir) {
+    if (app->filtered_count <= 1) return;
+    int pos = app->view_filtered_pos;
+    for (int step = 1; step < app->filtered_count; step++) {
+        int cand = pos + dir * step;
+        if (cand < 0 || cand >= app->filtered_count) break;
+        if (app->items[app->filtered[cand]].kind == MEDIA_VIDEO) {
+            ui_open_viewer(app, cand);
+            return;
+        }
+    }
+    int adj = pos + dir;
+    if (adj >= 0 && adj < app->filtered_count) ui_open_viewer(app, adj);
+}
+
+static gboolean on_space_hold_2x(gpointer data) {
+    GalApp *app = (GalApp *)data;
+    app->space_hold_tid = 0;
+    if (app->space_held && app->in_viewer && app->vp.active) {
+        hg_video_set_boost_2x(app, true);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean on_space_real_release(gpointer data) {
+    GalApp *app = (GalApp *)data;
+    app->space_rel_tid = 0;
+    app->space_held = false;
+    if (app->space_hold_tid > 0) {
+        g_source_remove(app->space_hold_tid);
+        app->space_hold_tid = 0;
+        if (app->in_viewer && app->vp.active) hg_video_toggle_pause(app);
+    } else if (app->vp.boost_2x) {
+        hg_video_set_boost_2x(app, false);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean on_key_release(GtkWidget *w, GdkEventKey *ev, gpointer data) {
+    (void)w;
+    GalApp *app = (GalApp *)data;
+    if (app->in_viewer && app->vp.active && ev->keyval == GDK_KEY_space) {
+        if (app->space_rel_tid > 0) g_source_remove(app->space_rel_tid);
+        app->space_rel_tid = g_timeout_add(40, on_space_real_release, app);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean on_browse_scroll_zoom(GtkWidget *w, GdkEventScroll *ev, gpointer data) {
+    (void)w;
+    if (!(ev->state & GDK_CONTROL_MASK)) return FALSE;
+    GalApp *app = (GalApp *)data;
+    if (app->in_viewer) return FALSE;
+    if (ev->direction == GDK_SCROLL_UP || (ev->direction == GDK_SCROLL_SMOOTH && ev->delta_y < 0)) {
+        ui_grid_zoom_delta(app, 1);
+        return TRUE;
+    }
+    if (ev->direction == GDK_SCROLL_DOWN || (ev->direction == GDK_SCROLL_SMOOTH && ev->delta_y > 0)) {
+        ui_grid_zoom_delta(app, -1);
+        return TRUE;
+    }
+    return FALSE;
+}
+
 static gboolean on_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
     (void)w;
     GalApp *app = (GalApp *)data;
@@ -1566,13 +1712,28 @@ static gboolean on_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
             return TRUE;
         }
         if (in_vid) {
-            if (ev->keyval == GDK_KEY_space) { hg_video_toggle_pause(app); return TRUE; }
-            if (ev->keyval == GDK_KEY_Left)  { hg_video_seek_rel(app, -10.0); return TRUE; }
-            if (ev->keyval == GDK_KEY_Right) { hg_video_seek_rel(app,  10.0); return TRUE; }
+            if (ev->keyval == GDK_KEY_space) {
+                if (app->space_rel_tid > 0) {
+                    g_source_remove(app->space_rel_tid);
+                    app->space_rel_tid = 0;
+                    return TRUE;
+                }
+                if (!app->space_held) {
+                    app->space_held = true;
+                    app->space_hold_tid = g_timeout_add(240, on_space_hold_2x, app);
+                }
+                return TRUE;
+            }
+            if (ev->keyval == GDK_KEY_Left)      { hg_video_seek_rel(app, -10.0); return TRUE; }
+            if (ev->keyval == GDK_KEY_Right)     { hg_video_seek_rel(app,  10.0); return TRUE; }
+            if (ev->keyval == GDK_KEY_Up)        { hg_video_volume_delta(app,  5.0); return TRUE; }
+            if (ev->keyval == GDK_KEY_Down)      { hg_video_volume_delta(app, -5.0); return TRUE; }
+            if (ev->keyval == GDK_KEY_Page_Up)   { ui_switch_video_step(app, -1); return TRUE; }
+            if (ev->keyval == GDK_KEY_Page_Down) { ui_switch_video_step(app,  1); return TRUE; }
             if (ev->keyval == GDK_KEY_f || ev->keyval == GDK_KEY_F) { hg_video_toggle_fullscreen(app); return TRUE; }
         } else {
-            if (ev->keyval == GDK_KEY_Left)   { on_view_prev(NULL, app); return TRUE; }
-            if (ev->keyval == GDK_KEY_Right)  { on_view_next(NULL, app); return TRUE; }
+            if (ev->keyval == GDK_KEY_Left || ev->keyval == GDK_KEY_Page_Up)    { on_view_prev(NULL, app); return TRUE; }
+            if (ev->keyval == GDK_KEY_Right || ev->keyval == GDK_KEY_Page_Down) { on_view_next(NULL, app); return TRUE; }
             if (ev->keyval == GDK_KEY_Delete) { on_view_del_btn(NULL, app); return TRUE; }
             if (ev->keyval == GDK_KEY_plus || ev->keyval == GDK_KEY_equal) { app->view_zoom *= 1.2; gtk_widget_queue_draw(app->view_image_area); return TRUE; }
             if (ev->keyval == GDK_KEY_minus)  { app->view_zoom /= 1.2; if (app->view_zoom < 0.25) app->view_zoom = 0.25; gtk_widget_queue_draw(app->view_image_area); return TRUE; }
@@ -1581,15 +1742,13 @@ static gboolean on_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
     } else if (ev->keyval == GDK_KEY_Escape && (app->select_mode || count_selected(app) > 0)) {
         on_sel_done_btn(NULL, app);
         return TRUE;
-    } else if ((ev->state & GDK_CONTROL_MASK) && (ev->keyval == GDK_KEY_a || ev->keyval == GDK_KEY_A)) {
-        on_sel_all_btn(NULL, app);
-        return TRUE;
-    } else if ((ev->state & GDK_CONTROL_MASK) && (ev->keyval == GDK_KEY_c || ev->keyval == GDK_KEY_C)) {
-        bulk_copy_cut(app, false);
-        return TRUE;
-    } else if ((ev->state & GDK_CONTROL_MASK) && (ev->keyval == GDK_KEY_x || ev->keyval == GDK_KEY_X)) {
-        bulk_copy_cut(app, true);
-        return TRUE;
+    } else if (ev->state & GDK_CONTROL_MASK) {
+        if (ev->keyval == GDK_KEY_plus || ev->keyval == GDK_KEY_equal || ev->keyval == GDK_KEY_KP_Add) { ui_grid_zoom_delta(app, 1); return TRUE; }
+        if (ev->keyval == GDK_KEY_minus || ev->keyval == GDK_KEY_KP_Subtract)                          { ui_grid_zoom_delta(app, -1); return TRUE; }
+        if (ev->keyval == GDK_KEY_0 || ev->keyval == GDK_KEY_KP_0)                                     { ui_grid_zoom_delta(app, 0); return TRUE; }
+        if (ev->keyval == GDK_KEY_a || ev->keyval == GDK_KEY_A) { on_sel_all_btn(NULL, app); return TRUE; }
+        if (ev->keyval == GDK_KEY_c || ev->keyval == GDK_KEY_C) { bulk_copy_cut(app, false); return TRUE; }
+        if (ev->keyval == GDK_KEY_x || ev->keyval == GDK_KEY_X) { bulk_copy_cut(app, true); return TRUE; }
     }
     return FALSE;
 }
@@ -1663,7 +1822,17 @@ static void update_responsive(GalApp *app, int w) {
     }
 }
 
-static void on_win_alloc(GtkWidget *w, GtkAllocation *a, gpointer d) { (void)w; if (a && a->width > 0) update_responsive((GalApp *)d, a->width); }
+static void on_win_alloc(GtkWidget *w, GtkAllocation *a, gpointer d) {
+    (void)w;
+    GalApp *app = (GalApp *)d;
+    if (!a || a->width <= 0) return;
+    update_responsive(app, a->width);
+    if (!app->in_viewer && (app->filtered_count > 0 || app->nav == NAV_ALBUMS)) {
+        int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
+        int nc = (app->nav == NAV_ALBUMS) ? calc_grid_cols(app, tsz + 20, 10) : calc_grid_cols(app, tsz + 12, 8);
+        if (nc != app->last_grid_cols && app->last_grid_cols > 0) ui_render_browse(app);
+    }
+}
 static gboolean on_win_state(GtkWidget *w, GdkEventWindowState *ev, gpointer d) {
     GalApp *app = (GalApp *)d;
     app->is_maximized = ((ev->new_window_state & (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN)) != 0);
@@ -1726,6 +1895,7 @@ int main(int argc, char **argv) {
     memset(&app, 0, sizeof(app));
     app.view_zoom = 1.0;
     app.last_clicked_fpos = -1;
+    app.grid_thumb_sz = 156;
 
     const char *hd = g_get_home_dir();
     snprintf(app.home_dir,  sizeof(app.home_dir),  "%s", (hd && hd[0]) ? hd : "/home/admin");
@@ -1751,7 +1921,8 @@ int main(int argc, char **argv) {
     gtk_widget_set_size_request(app.win, 440, 480);
     gtk_window_set_icon_name(GTK_WINDOW(app.win), "hikmah-gallery");
     g_signal_connect(app.win, "delete-event",       G_CALLBACK(on_win_delete), &app);
-    g_signal_connect(app.win, "key-press-event",    G_CALLBACK(on_key_press),  &app);
+    g_signal_connect(app.win, "key-press-event",    G_CALLBACK(on_key_press),   &app);
+    g_signal_connect(app.win, "key-release-event",  G_CALLBACK(on_key_release), &app);
     g_signal_connect(app.win, "size-allocate",      G_CALLBACK(on_win_alloc),  &app);
     g_signal_connect(app.win, "window-state-event", G_CALLBACK(on_win_state),  &app);
 
@@ -1893,6 +2064,8 @@ int main(int argc, char **argv) {
     /* Non-blocking Scrollable Content + Live 60fps Blue Rubberband */
     app.browse_scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(app.browse_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_widget_add_events(app.browse_scroll, GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
+    g_signal_connect(app.browse_scroll, "scroll-event", G_CALLBACK(on_browse_scroll_zoom), &app);
 
     app.browse_event = gtk_event_box_new();
     gtk_event_box_set_visible_window(GTK_EVENT_BOX(app.browse_event), FALSE);

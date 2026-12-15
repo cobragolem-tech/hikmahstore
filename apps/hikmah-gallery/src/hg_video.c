@@ -160,6 +160,70 @@ static void vp_update_mute_icon(VideoPlayer *vp) {
     gtk_image_set_from_icon_name(GTK_IMAGE(vp->img_mute), ic, GTK_ICON_SIZE_MENU);
 }
 
+void hg_video_volume_delta(GalApp *app, double delta) {
+    VideoPlayer *vp = &app->vp;
+    double nv = vp->volume + delta;
+    if (nv < 0.0) nv = 0.0;
+    if (nv > 100.0) nv = 100.0;
+    vp->volume = nv;
+    vp->muted = (nv <= 0.5);
+    vp->ignore_vol = true;
+    if (vp->vol_scale) gtk_range_set_value(GTK_RANGE(vp->vol_scale), nv);
+    vp->ignore_vol = false;
+    if (vp->active) {
+        char cmd[128];
+        snprintf(cmd, sizeof(cmd), "{\"command\":[\"set_property\",\"volume\",%.0f]}\n", nv);
+        mpv_ipc_cmd(vp, cmd, NULL, 0);
+        if (!vp->muted) mpv_ipc_cmd(vp, "{\"command\":[\"set_property\",\"mute\",false]}\n", NULL, 0);
+    }
+    vp_update_mute_icon(vp);
+}
+
+void hg_video_set_boost_2x(GalApp *app, bool enable) {
+    VideoPlayer *vp = &app->vp;
+    if (!vp->active) return;
+    if (enable && !vp->boost_2x) {
+        vp->pre_boost_speed = vp->speed > 0.1 ? vp->speed : 1.0;
+        vp->boost_2x = true;
+        mpv_ipc_cmd(vp, "{\"command\":[\"set_property\",\"speed\",2.0]}\n", NULL, 0);
+        if (vp->btn_speed) gtk_button_set_label(GTK_BUTTON(vp->btn_speed), "2x >>");
+    } else if (!enable && vp->boost_2x) {
+        vp->boost_2x = false;
+        double back = vp->pre_boost_speed > 0.1 ? vp->pre_boost_speed : 1.0;
+        vp->speed = back;
+        char cmd[128], lbl[16];
+        snprintf(cmd, sizeof(cmd), "{\"command\":[\"set_property\",\"speed\",%.2f]}\n", back);
+        mpv_ipc_cmd(vp, cmd, NULL, 0);
+        snprintf(lbl, sizeof(lbl), "%.2gx", back);
+        if (vp->btn_speed) gtk_button_set_label(GTK_BUTTON(vp->btn_speed), lbl);
+    }
+}
+
+static gboolean on_fs_pointer_poll(gpointer data) {
+    GalApp *app = (GalApp *)data;
+    VideoPlayer *vp = &app->vp;
+    if (!vp->is_fs || !vp->active) {
+        if (vp->fs_top_revealer) gtk_revealer_set_reveal_child(GTK_REVEALER(vp->fs_top_revealer), FALSE);
+        vp->fs_poll_tid = 0;
+        return G_SOURCE_REMOVE;
+    }
+    GdkDisplay *disp = gdk_display_get_default();
+    if (!disp) return G_SOURCE_CONTINUE;
+    GdkSeat *seat = gdk_display_get_default_seat(disp);
+    GdkDevice *ptr = seat ? gdk_seat_get_pointer(seat) : NULL;
+    if (!ptr) return G_SOURCE_CONTINUE;
+
+    int px = 0, py = 0;
+    gdk_device_get_position(ptr, NULL, &px, &py);
+    gboolean shown = gtk_revealer_get_reveal_child(GTK_REVEALER(vp->fs_top_revealer));
+    if (!shown && py <= 8) {
+        gtk_revealer_set_reveal_child(GTK_REVEALER(vp->fs_top_revealer), TRUE);
+    } else if (shown && py > 54) {
+        gtk_revealer_set_reveal_child(GTK_REVEALER(vp->fs_top_revealer), FALSE);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
 static gboolean on_vp_poll(gpointer data) {
     GalApp *app = (GalApp *)data;
     VideoPlayer *vp = &app->vp;
@@ -234,12 +298,20 @@ void hg_video_toggle_fullscreen(GalApp *app) {
         gtk_window_fullscreen(GTK_WINDOW(app->win));
         if (app->viewer_hdr)   gtk_widget_hide(app->viewer_hdr);
         if (app->filmstrip_sc) gtk_widget_hide(app->filmstrip_sc);
+        if (vp->fs_top_revealer) gtk_revealer_set_reveal_child(GTK_REVEALER(vp->fs_top_revealer), FALSE);
+        if (vp->fs_poll_tid == 0) vp->fs_poll_tid = g_timeout_add(80, on_fs_pointer_poll, app);
     } else {
+        if (vp->fs_poll_tid > 0) { g_source_remove(vp->fs_poll_tid); vp->fs_poll_tid = 0; }
+        if (vp->fs_top_revealer) gtk_revealer_set_reveal_child(GTK_REVEALER(vp->fs_top_revealer), FALSE);
         gtk_window_unfullscreen(GTK_WINDOW(app->win));
         if (app->viewer_hdr)   gtk_widget_show(app->viewer_hdr);
         if (app->filmstrip_sc) gtk_widget_show(app->filmstrip_sc);
     }
 }
+
+static void on_fs_min_btn(GtkButton *b, gpointer d)     { (void)b; gtk_window_iconify(GTK_WINDOW(((GalApp *)d)->win)); }
+static void on_fs_restore_btn(GtkButton *b, gpointer d) { (void)b; hg_video_toggle_fullscreen((GalApp *)d); }
+static void on_fs_close_btn(GtkButton *b, gpointer d)   { (void)b; GalApp *app = (GalApp *)d; hg_video_stop(app); gtk_main_quit(); }
 
 static void on_vp_play_btn(GtkButton *b, gpointer d)  { (void)b; hg_video_toggle_pause((GalApp *)d); }
 static void on_vp_rew_btn(GtkButton *b, gpointer d)   { (void)b; hg_video_seek_rel((GalApp *)d, -10.0); }
@@ -296,6 +368,7 @@ static void on_speed_item(GtkMenuItem *mi, gpointer data) {
     int pct = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(mi), "spd"));
     double spd = (double)pct / 100.0;
     vp->speed = spd;
+    vp->boost_2x = false;
     char cmd[128], lbl[16];
     snprintf(cmd, sizeof(cmd), "{\"command\":[\"set_property\",\"speed\",%.2f]}\n", spd);
     mpv_ipc_cmd(vp, cmd, NULL, 0);
@@ -466,8 +539,48 @@ GtkWidget *hg_video_build_ui(GalApp *app) {
     memset(vp, 0, sizeof(*vp));
     vp->volume = 100.0;
     vp->speed  = 1.0;
+    vp->pre_boost_speed = 1.0;
 
     vp->root_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+
+    vp->fs_top_revealer = gtk_revealer_new();
+    gtk_revealer_set_transition_type(GTK_REVEALER(vp->fs_top_revealer), GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
+    gtk_revealer_set_transition_duration(GTK_REVEALER(vp->fs_top_revealer), 160);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(vp->fs_top_revealer), FALSE);
+
+    GtkWidget *fs_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_style_context_add_class(gtk_widget_get_style_context(fs_bar), "hg-fs-topbar");
+    vp->lbl_fs_title = gtk_label_new("Gallery — Video");
+    gtk_label_set_xalign(GTK_LABEL(vp->lbl_fs_title), 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(vp->lbl_fs_title), PANGO_ELLIPSIZE_MIDDLE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(vp->lbl_fs_title), "hg-title");
+
+    GtkWidget *b_fs_min = gtk_button_new_from_icon_name("window-minimize-symbolic", GTK_ICON_SIZE_MENU);
+    gtk_button_set_relief(GTK_BUTTON(b_fs_min), GTK_RELIEF_NONE);
+    gtk_widget_set_can_focus(b_fs_min, FALSE);
+    gtk_widget_set_tooltip_text(b_fs_min, "Minimize");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_fs_min), "hg-icon-btn");
+    g_signal_connect(b_fs_min, "clicked", G_CALLBACK(on_fs_min_btn), app);
+
+    GtkWidget *b_fs_res = gtk_button_new_from_icon_name("window-restore-symbolic", GTK_ICON_SIZE_MENU);
+    gtk_button_set_relief(GTK_BUTTON(b_fs_res), GTK_RELIEF_NONE);
+    gtk_widget_set_can_focus(b_fs_res, FALSE);
+    gtk_widget_set_tooltip_text(b_fs_res, "Exit Fullscreen (Normal Window)");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_fs_res), "hg-icon-btn");
+    g_signal_connect(b_fs_res, "clicked", G_CALLBACK(on_fs_restore_btn), app);
+
+    GtkWidget *b_fs_cls = gtk_button_new_from_icon_name("window-close-symbolic", GTK_ICON_SIZE_MENU);
+    gtk_button_set_relief(GTK_BUTTON(b_fs_cls), GTK_RELIEF_NONE);
+    gtk_widget_set_can_focus(b_fs_cls, FALSE);
+    gtk_widget_set_tooltip_text(b_fs_cls, "Close Gallery");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_fs_cls), "hg-icon-btn");
+    g_signal_connect(b_fs_cls, "clicked", G_CALLBACK(on_fs_close_btn), app);
+
+    gtk_box_pack_start(GTK_BOX(fs_bar), vp->lbl_fs_title, TRUE, TRUE, 6);
+    gtk_box_pack_end(GTK_BOX(fs_bar), b_fs_cls, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(fs_bar), b_fs_res, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(fs_bar), b_fs_min, FALSE, FALSE, 0);
+    gtk_container_add(GTK_CONTAINER(vp->fs_top_revealer), fs_bar);
 
     vp->video_stage = gtk_drawing_area_new();
     gtk_widget_set_hexpand(vp->video_stage, TRUE);
@@ -537,7 +650,7 @@ GtkWidget *hg_video_build_ui(GalApp *app) {
 
     vp->btn_speed = gtk_button_new_with_label("1x");
     gtk_widget_set_can_focus(vp->btn_speed, FALSE);
-    gtk_widget_set_tooltip_text(vp->btn_speed, "Playback Speed");
+    gtk_widget_set_tooltip_text(vp->btn_speed, "Playback Speed (Hold Space for 2x)");
     gtk_style_context_add_class(gtk_widget_get_style_context(vp->btn_speed), "hg-pill-btn");
     g_signal_connect(vp->btn_speed, "clicked", G_CALLBACK(on_vp_speed_btn), app);
 
@@ -564,7 +677,7 @@ GtkWidget *hg_video_build_ui(GalApp *app) {
     vp->btn_fs = gtk_button_new_from_icon_name("view-fullscreen-symbolic", GTK_ICON_SIZE_MENU);
     gtk_button_set_relief(GTK_BUTTON(vp->btn_fs), GTK_RELIEF_NONE);
     gtk_widget_set_can_focus(vp->btn_fs, FALSE);
-    gtk_widget_set_tooltip_text(vp->btn_fs, "Fullscreen Video");
+    gtk_widget_set_tooltip_text(vp->btn_fs, "Fullscreen Video (F)");
     gtk_style_context_add_class(gtk_widget_get_style_context(vp->btn_fs), "hg-icon-btn");
     g_signal_connect(vp->btn_fs, "clicked", G_CALLBACK(on_vp_fs_btn), app);
 
@@ -579,6 +692,7 @@ GtkWidget *hg_video_build_ui(GalApp *app) {
     gtk_box_pack_start(GTK_BOX(dock), srow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(dock), crow, FALSE, FALSE, 0);
 
+    gtk_box_pack_start(GTK_BOX(vp->root_box), vp->fs_top_revealer, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(vp->root_box), vp->video_stage, TRUE, TRUE, 0);
     gtk_box_pack_end(GTK_BOX(vp->root_box), dock, FALSE, FALSE, 0);
     return vp->root_box;
@@ -586,6 +700,8 @@ GtkWidget *hg_video_build_ui(GalApp *app) {
 
 void hg_video_stop(GalApp *app) {
     VideoPlayer *vp = &app->vp;
+    if (vp->fs_poll_tid > 0) { g_source_remove(vp->fs_poll_tid); vp->fs_poll_tid = 0; }
+    if (vp->fs_top_revealer) gtk_revealer_set_reveal_child(GTK_REVEALER(vp->fs_top_revealer), FALSE);
     if (vp->is_fs) {
         vp->is_fs = false;
         gtk_window_unfullscreen(GTK_WINDOW(app->win));
@@ -602,6 +718,7 @@ void hg_video_stop(GalApp *app) {
     if (vp->sock_path[0]) { unlink(vp->sock_path); vp->sock_path[0] = '\0'; }
     vp->active = false;
     vp->paused = false;
+    vp->boost_2x = false;
     vp->pos = 0.0;
     vp->dur = 0.0;
     vp->track_count = 0;
@@ -610,13 +727,24 @@ void hg_video_stop(GalApp *app) {
 void hg_video_play(GalApp *app, const char *filepath) {
     if (!filepath || !filepath[0]) return;
     VideoPlayer *vp = &app->vp;
-    hg_video_stop(app);
+    bool keep_fs = vp->is_fs;
+
+    if (vp->poll_tid > 0) { g_source_remove(vp->poll_tid); vp->poll_tid = 0; }
+    if (vp->active) mpv_ipc_cmd(vp, "{\"command\":[\"quit\"]}\n", NULL, 0);
+    if (vp->mpv_pid > 0) { kill(vp->mpv_pid, SIGTERM); waitpid(vp->mpv_pid, NULL, 0); vp->mpv_pid = 0; }
+    if (vp->sock_path[0]) { unlink(vp->sock_path); vp->sock_path[0] = '\0'; }
+    vp->active = false;
 
     snprintf(vp->cur_file, sizeof(vp->cur_file), "%.1023s", filepath);
+    const char *sl = strrchr(filepath, '/');
+    if (vp->lbl_fs_title) gtk_label_set_text(GTK_LABEL(vp->lbl_fs_title), sl ? (sl + 1) : filepath);
+
     vp->pos = 0.0;
     vp->dur = 0.0;
     vp->paused = false;
+    vp->boost_2x = false;
     vp->speed = 1.0;
+    vp->pre_boost_speed = 1.0;
     gtk_button_set_label(GTK_BUTTON(vp->btn_speed), "1x");
     gtk_label_set_text(GTK_LABEL(vp->lbl_cur), "00:00");
     gtk_label_set_text(GTK_LABEL(vp->lbl_tot), "00:00");
@@ -669,5 +797,9 @@ void hg_video_play(GalApp *app, const char *filepath) {
         vp->mpv_pid = pid;
         vp->active = true;
         vp->poll_tid = g_timeout_add(220, on_vp_poll, app);
+        if (keep_fs) {
+            vp->is_fs = true;
+            if (vp->fs_poll_tid == 0) vp->fs_poll_tid = g_timeout_add(80, on_fs_pointer_poll, app);
+        }
     }
 }

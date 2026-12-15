@@ -24,7 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER            "1.1.2"
+#define HG_VER            "1.2.0"
 #define HG_DEFAULT_ACCENT "#0078d7"
 #define HG_MAX_ITEMS      4096
 #define HG_MAX_ALBUMS     256
@@ -112,6 +112,8 @@ typedef struct {
     GtkWidget *btn_audio;
     GtkWidget *btn_sub;
     GtkWidget *btn_fs;
+    GtkWidget *fs_top_revealer;
+    GtkWidget *lbl_fs_title;
 
     pid_t mpv_pid;
     char sock_path[256];
@@ -126,7 +128,10 @@ typedef struct {
     double dur;
     double volume;
     double speed;
+    double pre_boost_speed;
+    bool boost_2x;
     guint poll_tid;
+    guint fs_poll_tid;
 
     MpvTrack tracks[HG_MAX_TRACKS];
     int track_count;
@@ -215,6 +220,13 @@ typedef struct {
     GdkPixbuf *view_pixbuf;
     double view_zoom;
     int view_rot;
+    int grid_thumb_sz;
+    int last_grid_cols;
+    GtkWidget *more_popover;
+    GtkWidget *lbl_zoom_pct;
+    bool space_held;
+    guint space_hold_tid;
+    guint space_rel_tid;
 
     char home_dir[512];
     char pic_dir[640];
@@ -283,5 +295,7 @@ void hg_video_stop(GalApp *app);
 void hg_video_toggle_pause(GalApp *app);
 void hg_video_seek_rel(GalApp *app, double delta);
 void hg_video_toggle_fullscreen(GalApp *app);
+void hg_video_volume_delta(GalApp *app, double delta);
+void hg_video_set_boost_2x(GalApp *app, bool enable);
 
 #endif
