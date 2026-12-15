@@ -1,12 +1,12 @@
 {
   "id": "hikmah-settings",
-  "name": "Settings",
-  "version": "2.1.3",
+  "name": "Hikmah Settings",
+  "version": "2.1.4",
   "category": "System",
   "arch": "amd64",
-  "description": "Hikmah OS One UI Settings v2.1.3 with Official Adwaita Icons, Async Updates & Live Theme Ping-Pong",
-  "package": "pool/hikmah-settings_2.1.3_amd64.hik",
+  "description": "One UI System Settings for Hikmah OS 2.0",
+  "package": "pool/hikmah-settings_2.1.4_amd64.hik",
   "icon": "",
-  "size_bytes": 63872,
-  "sha256": "8ea116f44181e3078e6162cce4e3f0945901785e92502e2f72a2609ddca28d12"
+  "size_bytes": 64020,
+  "sha256": "b62224558b1bf5fb78e11f205943197b3b201f960b4386d71aa7006c0716396d"
 }
