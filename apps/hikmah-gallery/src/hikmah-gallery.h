@@ -24,12 +24,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER            "1.1.0"
+#define HG_VER            "1.1.1"
 #define HG_DEFAULT_ACCENT "#0078d7"
 #define HG_MAX_ITEMS      4096
 #define HG_MAX_ALBUMS     256
 #define HG_THUMB_SZ       164
 #define HG_MAX_TRACKS     32
+#define HG_MAX_RENDER     300
 
 typedef enum {
     NAV_PICTURES = 0,
@@ -147,15 +148,34 @@ typedef struct {
     GtkWidget *btn_menu;
     GtkWidget *btn_back_album;
     GtkWidget *btn_lock_vault;
+    GtkWidget *btn_new_album;
     GtkWidget *btn_select_toggle;
+    GtkWidget *btn_more_menu;
     GtkWidget *lbl_header;
     GtkWidget *lbl_subcount;
     GtkWidget *search_entry;
-    GtkWidget *sel_toolbar;
-    GtkWidget *lbl_sel_count;
+
+    /* Inline Header Selection Controls (replaces Searchbar when selecting!) */
+    GtkWidget *hdr_normal_box;
+    GtkWidget *hdr_sel_box;
+    GtkWidget *lbl_sel_pill;
+    GtkWidget *btn_sel_deselect;
+    GtkWidget *btn_sel_copy;
+    GtkWidget *btn_sel_cut;
+    GtkWidget *btn_sel_actions;
+    GtkWidget *btn_sel_done;
+
     GtkWidget *browse_scroll;
     GtkWidget *browse_event;
     GtkWidget *content_box;
+
+    /* Live Tile References (zero-rebuild 60fps drag-selection) */
+    GtkWidget *tile_evbs[HG_MAX_RENDER];
+    GtkWidget *tile_frames[HG_MAX_RENDER];
+    GtkWidget *tile_washes[HG_MAX_RENDER];
+    GtkWidget *tile_checks[HG_MAX_RENDER];
+    int rendered_count;
+    bool drag_pre_sel[HG_MAX_RENDER];
 
     GtkWidget *viewer_box;
     GtkWidget *viewer_hdr;
@@ -187,6 +207,7 @@ typedef struct {
     guint slideshow_tid;
 
     bool drag_selecting;
+    bool drag_active_rect;
     double drag_x0, drag_y0, drag_x1, drag_y1;
 
     int view_filtered_pos;
