@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-14T18:56:05Z",
+  "updated_utc": "2026-12-15T02:58:25Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -55,14 +55,14 @@
     {
       "id": "hikmah-recorder",
       "name": "Voice Recorder",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "category": "Multimedia",
       "arch": "amd64",
-      "description": "60fps Voice Recorder with overlay drawer, crisp circular controls & ~/Recordings",
-      "package": "pool/hikmah-recorder_2.0.1_amd64.hik",
+      "description": "60fps Voice Recorder with mic detection, noise block & ~/Recordings",
+      "package": "pool/hikmah-recorder_2.0.2_amd64.hik",
       "icon": "",
-      "size_bytes": 25268,
-      "sha256": "45d5876eff0877cf7b8d03a76e3c40475592d34c70d181df4479859c049521ad"
+      "size_bytes": 26324,
+      "sha256": "7ce2c6f1f2e32095420ebf38585f399dbc4ded3d7bf7b1c3e646c2d691257b7b"
     },
     {
       "id": "hikmah-settings",

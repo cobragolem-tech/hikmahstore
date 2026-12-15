@@ -328,11 +328,103 @@ static void *rec_worker(void *arg) {
         app->arecord_pid = 0;
     }
 
+    if (total_bytes == 0 && !app->rec_stop_req) app->rec_open_failed = true;
     write_wav_header(wf, (uint32_t)rate, total_bytes);
     fclose(wf);
     app->is_recording = false;
     app->rec_paused = false;
     return NULL;
+}
+
+
+bool hr_check_microphone(char *err_msg, size_t err_sz) {
+    if (err_msg && err_sz > 0) err_msg[0] = '\0';
+
+    if (system("command -v arecord >/dev/null 2>&1") != 0) {
+        if (err_msg && err_sz > 0)
+            snprintf(err_msg, err_sz, "Audio capture tool (alsa-utils) is missing.\nPlease install alsa-utils and connect a microphone.");
+        return false;
+    }
+
+    /* 1. Check PulseAudio / PipeWire sources (handles desktop PC jack unplugging) */
+    FILE *pf = popen("LC_ALL=C pactl list sources 2>/dev/null", "r");
+    if (pf) {
+        char line[512];
+        bool saw_pa = false;
+        bool in_src = false;
+        bool is_mon = false;
+        bool has_port = false;
+        bool port_unavail = false;
+        int real_sources = 0;
+        int usable_sources = 0;
+        char active_port[128] = "";
+
+        while (fgets(line, sizeof(line), pf)) {
+            saw_pa = true;
+            if (strncmp(line, "Source #", 8) == 0) {
+                if (in_src && !is_mon) {
+                    real_sources++;
+                    if (!has_port || !port_unavail) usable_sources++;
+                }
+                in_src = true;
+                is_mon = false;
+                has_port = false;
+                port_unavail = false;
+                active_port[0] = '\0';
+            } else if (in_src) {
+                if (strstr(line, "Name:") && strstr(line, ".monitor")) {
+                    is_mon = true;
+                } else if (strstr(line, "Active Port:")) {
+                    const char *p = strstr(line, "Active Port:");
+                    if (p) {
+                        p += 12;
+                        while (*p == ' ' || *p == '\t') p++;
+                        snprintf(active_port, sizeof(active_port), "%.127s", p);
+                        active_port[strcspn(active_port, "\r\n")] = '\0';
+                    }
+                } else if (strstr(line, "Ports:")) {
+                    has_port = true;
+                } else if (active_port[0] && strstr(line, active_port) && strstr(line, "not available")) {
+                    port_unavail = true;
+                }
+            }
+        }
+        if (in_src && !is_mon) {
+            real_sources++;
+            if (!has_port || !port_unavail) usable_sources++;
+        }
+        int rc = pclose(pf);
+        if (rc == 0 && saw_pa) {
+            if (real_sources == 0) {
+                if (err_msg && err_sz > 0)
+                    snprintf(err_msg, err_sz, "Microphone not detected.\nPlease connect a microphone and try again.");
+                return false;
+            }
+            if (usable_sources == 0) {
+                if (err_msg && err_sz > 0)
+                    snprintf(err_msg, err_sz, "Microphone is not connected (unplugged).\nPlease plug in a microphone and try again.");
+                return false;
+            }
+            return true;
+        }
+    }
+
+    /* 2. Pure ALSA fallback (minimal Hikmah OS without PulseAudio) */
+    FILE *af = popen("LC_ALL=C arecord -l 2>/dev/null", "r");
+    bool has_alsa_cap = false;
+    if (af) {
+        char line[256];
+        while (fgets(line, sizeof(line), af)) {
+            if (strncmp(line, "card ", 5) == 0) { has_alsa_cap = true; break; }
+        }
+        pclose(af);
+    }
+    if (!has_alsa_cap) {
+        if (err_msg && err_sz > 0)
+            snprintf(err_msg, err_sz, "Microphone not detected.\nPlease connect a microphone and try again.");
+        return false;
+    }
+    return true;
 }
 
 bool hr_rec_start(RecApp *app) {
@@ -364,6 +456,7 @@ bool hr_rec_start(RecApp *app) {
 
     app->pin_count = 0;
     app->rec_stop_req = false;
+    app->rec_open_failed = false;
     app->rec_paused = false;
     app->is_recording = true;
 

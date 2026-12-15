@@ -21,7 +21,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HR_VER            "2.0.1"
+#define HR_VER            "2.0.2"
 #define HR_DEFAULT_ACCENT "#0078d7"
 #define WAVE_BARS         110
 #define MAX_PINS          64
@@ -106,6 +106,7 @@ typedef struct {
     volatile bool is_recording;
     volatile bool rec_paused;
     volatile bool rec_stop_req;
+    volatile bool rec_open_failed;
     pthread_t rec_thread;
     bool rec_thread_active;
     pid_t arecord_pid;
@@ -153,6 +154,7 @@ void hr_load_wave_from_wav(RecApp *app, const char *path);
 void hr_save_pins(const char *wav_path, const double *pins, int count);
 int  hr_load_pins(const char *wav_path, double *pins, int max_pins);
 
+bool hr_check_microphone(char *err_msg, size_t err_sz);
 bool hr_rec_start(RecApp *app);
 void hr_rec_stop_and_join(RecApp *app);
 bool hr_rec_finalize_save(RecApp *app, const char *custom_name, char *final_path_out, size_t out_sz);

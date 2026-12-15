@@ -836,11 +836,29 @@ static void on_drawer_close_clicked(GtkButton *b, gpointer data) {
     ui_set_drawer_open((RecApp *)data, false);
 }
 
+
+static void ui_show_mic_error(RecApp *app, const char *msg) {
+    GtkWidget *dlg = gtk_message_dialog_new(
+        GTK_WINDOW(app->win), GTK_DIALOG_MODAL,
+        GTK_MESSAGE_WARNING, GTK_BUTTONS_OK,
+        "Microphone Not Detected");
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg), "%s",
+        (msg && msg[0]) ? msg : "Please connect a microphone and try again.");
+    gtk_dialog_run(GTK_DIALOG(dlg));
+    gtk_widget_destroy(dlg);
+}
+
 static void on_rec_main_clicked(GtkButton *b, gpointer data) {
     (void)b;
     RecApp *app = (RecApp *)data;
     if (!app->is_recording) {
+        char mic_err[256] = "";
+        if (!hr_check_microphone(mic_err, sizeof(mic_err))) {
+            ui_show_mic_error(app, mic_err);
+            return;
+        }
         if (hr_rec_start(app)) ui_sync_controls(app);
+        else ui_show_mic_error(app, "Could not start microphone capture.\nPlease connect a microphone and try again.");
     } else {
         app->rec_paused = !app->rec_paused;
         ui_sync_controls(app);
@@ -984,7 +1002,13 @@ static gboolean on_frame_tick(gpointer data) {
     }
     pthread_mutex_unlock(&app->mtx);
 
-    if (app->is_recording) {
+    if (app->rec_open_failed) {
+        app->rec_open_failed = false;
+        hr_rec_stop_and_join(app);
+        hr_rec_discard(app);
+        ui_sync_controls(app);
+        ui_show_mic_error(app, "Microphone not detected or disconnected.\nPlease connect a microphone and try again.");
+    } else if (app->is_recording) {
         set_timer_markup(app->lbl_timer, app->rec_elapsed, true);
         need_redraw = true;
     } else if (app->view_mode == VIEW_PLAYER) {
