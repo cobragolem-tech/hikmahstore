@@ -21,7 +21,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER            "1.0.0"
+#define HG_VER            "1.0.1"
 #define HG_DEFAULT_ACCENT "#0078d7"
 #define HG_MAX_ITEMS      4096
 #define HG_MAX_ALBUMS     256

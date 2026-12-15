@@ -1403,7 +1403,7 @@ int main(int argc, char **argv) {
     gtk_init(&argc, &argv);
     signal(SIGUSR1, on_sigusr1);
 
-    GalApp app;
+    static GalApp app;
     memset(&app, 0, sizeof(app));
     app.view_zoom = 1.0;
 
