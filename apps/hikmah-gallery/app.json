@@ -1,12 +1,12 @@
 {
   "id": "hikmah-gallery",
   "name": "Gallery",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "category": "Graphics",
   "arch": "amd64",
-  "description": "Mobile-Responsive Gallery, Pro Photo Editor, OCR & Embedded Video Player for Hikmah OS 2.0",
-  "package": "pool/hikmah-gallery_1.3.0_amd64.hik",
+  "description": "True X11 Responsive Gallery, Pro Photo Editor, OCR & Video Player for Hikmah OS 2.0",
+  "package": "pool/hikmah-gallery_1.3.1_amd64.hik",
   "icon": "",
-  "size_bytes": 62972,
-  "sha256": "212f0092316fafde1a9ea039d7ac4dcc07946bd22a94284483b4baac741d77f7"
+  "size_bytes": 64632,
+  "sha256": "4bcd728ec97d01a0d169a7bf0ef5cc55a6d83041b9e4103d65351e96c85718ce"
 }

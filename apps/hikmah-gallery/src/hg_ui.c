@@ -32,6 +32,10 @@ static void ui_apply_css(GalApp *app) {
     gchar *css = g_strdup_printf(
         "#hg-win { background-color: %s; color: %s; }\n"
         ".hg-sidebar { background-color: %s; border-right: 1px solid %s; padding: 14px 10px; }\n"
+        ".hg-ed-panel { background-color: rgba(24,27,34,0.98); border-left: 1px solid rgba(128,128,128,0.22); padding: 12px 12px; }\n"
+        "button.hg-ed-tab { padding: 0 9px; font-size: 11.5px; min-height: 30px; }\n"
+        "button.hg-dots-btn { font-size: 19px; font-weight: 800; padding: 0; min-width: 34px; min-height: 34px; }\n"
+        "#hg-win button:focus, #hg-win entry:focus, #hg-win combobox button:focus { outline: none; }\n"
         ".hg-scrim { background-color: rgba(0,0,0,0.48); }\n"
         ".hg-title { font-size: 18px; font-weight: 700; color: %s; }\n"
         ".hg-sub { font-size: 12px; color: %s; }\n"
@@ -923,8 +927,8 @@ static void ui_update_sel_header(GalApp *app) {
         gtk_widget_hide(app->hdr_sel_box);
         gtk_widget_hide(app->btn_sel_compact_more);
         gtk_widget_show(app->hdr_normal_box);
-        if (app->is_compact_hdr) gtk_widget_hide(app->search_entry);
-        else                     gtk_widget_show(app->search_entry);
+        if (app->is_narrow_normal) gtk_widget_hide(app->search_entry);
+        else                       gtk_widget_show(app->search_entry);
         if (app->nav == NAV_PRIVATE) gtk_widget_show(app->btn_lock_vault);
         else                         gtk_widget_hide(app->btn_lock_vault);
     }
@@ -940,6 +944,7 @@ static gboolean on_tile_press(GtkWidget *w, GdkEventButton *ev, gpointer data) {
         show_tile_context_menu(app, fpos, ev);
         return TRUE;
     }
+    if (app->win) gtk_window_set_focus(GTK_WINDOW(app->win), NULL);
     if (ev->button == 1 && ev->type == GDK_BUTTON_PRESS) {
         bool shift = ((ev->state & GDK_SHIFT_MASK) != 0);
         bool ctrl  = ((ev->state & GDK_CONTROL_MASK) != 0);
@@ -1032,6 +1037,7 @@ static void update_live_rubber_selection(GalApp *app) {
 static gboolean on_browse_press(GtkWidget *w, GdkEventButton *ev, gpointer data) {
     (void)w;
     GalApp *app = (GalApp *)data;
+    if (app->win) gtk_window_set_focus(GTK_WINDOW(app->win), NULL);
     if (ev->button == 1 && app->nav != NAV_ALBUMS) {
         app->drag_selecting = true;
         app->drag_active_rect = false;
@@ -1973,14 +1979,17 @@ static gboolean on_scrim_press(GtkWidget *w, GdkEventButton *ev, gpointer data) 
 }
 
 static void update_responsive(GalApp *app, int w) {
-    bool wide = app->is_maximized || (w >= 760);
+    if (w <= 0) return;
+    bool wide = (w >= 780);
     int content_w = wide ? (w - SIDEBAR_W) : w;
-    bool compact_h = !app->is_maximized && (content_w < 640);
+    bool compact_sel = (content_w < 680);
+    bool narrow_norm = (content_w < 510);
 
     bool changed_wide = (wide != app->is_wide);
-    bool changed_hdr  = (compact_h != app->is_compact_hdr);
+    bool changed_hdr  = (compact_sel != app->is_compact_hdr) || (narrow_norm != app->is_narrow_normal);
     app->is_wide = wide;
-    app->is_compact_hdr = compact_h;
+    app->is_compact_hdr = compact_sel;
+    app->is_narrow_normal = narrow_norm;
 
     if (app->in_viewer || app->in_editor) return;
 
@@ -2025,16 +2034,69 @@ static void on_win_alloc(GtkWidget *w, GtkAllocation *a, gpointer d) {
         }
     }
 }
+static gboolean on_deferred_resp_check(gpointer data) {
+    GalApp *app = (GalApp *)data;
+    app->resp_tid = 0;
+    if (app->win) {
+        int ww = 0, wh = 0;
+        gtk_window_get_size(GTK_WINDOW(app->win), &ww, &wh);
+        if (ww > 0) {
+            update_responsive(app, ww);
+            if (!app->in_viewer && !app->in_editor && (app->filtered_count > 0 || app->nav == NAV_ALBUMS)) {
+                int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
+                int nc = (app->nav == NAV_ALBUMS) ? calc_grid_cols(app, tsz + 16, 10) : calc_grid_cols(app, tsz + 8, 8);
+                if (nc != app->last_grid_cols) ui_render_browse(app);
+            }
+        }
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean on_win_configure(GtkWidget *w, GdkEventConfigure *ev, gpointer d) {
+    (void)w;
+    GalApp *app = (GalApp *)d;
+    if (ev && ev->width > 0) {
+        update_responsive(app, ev->width);
+        if (!app->in_viewer && !app->in_editor && (app->filtered_count > 0 || app->nav == NAV_ALBUMS)) {
+            int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
+            int nc = (app->nav == NAV_ALBUMS) ? calc_grid_cols(app, tsz + 16, 10) : calc_grid_cols(app, tsz + 8, 8);
+            if (nc != app->last_grid_cols && app->relayout_tid == 0) {
+                app->relayout_tid = g_timeout_add(45, on_deferred_relayout, app);
+            }
+        }
+    }
+    return FALSE;
+}
+
 static gboolean on_win_state(GtkWidget *w, GdkEventWindowState *ev, gpointer d) {
+    (void)w;
     GalApp *app = (GalApp *)d;
     app->is_maximized = ((ev->new_window_state & (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN)) != 0);
-    update_responsive(app, gtk_widget_get_allocated_width(w));
+    if (app->resp_tid > 0) g_source_remove(app->resp_tid);
+    app->resp_tid = g_timeout_add(40, on_deferred_resp_check, app);
     return FALSE;
 }
 
 static void on_nav_btn_clicked(GtkButton *b, gpointer data) {
     NavSection sec = (NavSection)GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "nav-sec"));
     ui_navigate((GalApp *)data, sec);
+}
+
+static gboolean on_clear_initial_focus(gpointer data) {
+    GalApp *app = (GalApp *)data;
+    if (app->win) gtk_window_set_focus(GTK_WINDOW(app->win), NULL);
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean on_search_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
+    (void)w;
+    if (ev->keyval == GDK_KEY_Escape) {
+        GalApp *app = (GalApp *)data;
+        gtk_entry_set_text(GTK_ENTRY(app->search_entry), "");
+        gtk_window_set_focus(GTK_WINDOW(app->win), NULL);
+        return TRUE;
+    }
+    return FALSE;
 }
 
 static void on_search_changed(GtkSearchEntry *se, gpointer data) {
@@ -2116,7 +2178,10 @@ int main(int argc, char **argv) {
     g_signal_connect(app.win, "key-press-event",    G_CALLBACK(on_key_press),   &app);
     g_signal_connect(app.win, "key-release-event",  G_CALLBACK(on_key_release), &app);
     g_signal_connect(app.win, "size-allocate",      G_CALLBACK(on_win_alloc),  &app);
-    g_signal_connect(app.win, "window-state-event", G_CALLBACK(on_win_state),  &app);
+    g_signal_connect(app.win, "configure-event",    G_CALLBACK(on_win_configure), &app);
+    g_signal_connect(app.win, "window-state-event", G_CALLBACK(on_win_state),     &app);
+    GdkGeometry _g_hints = { .min_width = 340, .min_height = 380 };
+    gtk_window_set_geometry_hints(GTK_WINDOW(app.win), NULL, &_g_hints, GDK_HINT_MIN_SIZE);
 
     app.overlay = gtk_overlay_new();
     app.main_hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
@@ -2126,6 +2191,7 @@ int main(int argc, char **argv) {
     gtk_widget_set_no_show_all(app.left_spacer, TRUE);
 
     app.right_stack = gtk_stack_new();
+    gtk_stack_set_homogeneous(GTK_STACK(app.right_stack), FALSE);
     gtk_stack_set_transition_type(GTK_STACK(app.right_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
     gtk_stack_set_transition_duration(GTK_STACK(app.right_stack), 140);
 
@@ -2172,7 +2238,8 @@ int main(int argc, char **argv) {
     gtk_entry_set_width_chars(GTK_ENTRY(app.search_entry), 10);
     gtk_widget_set_size_request(app.search_entry, 110, -1);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.search_entry), "hg-search");
-    g_signal_connect(app.search_entry, "search-changed", G_CALLBACK(on_search_changed), &app);
+    g_signal_connect(app.search_entry, "search-changed",  G_CALLBACK(on_search_changed),   &app);
+    g_signal_connect(app.search_entry, "key-press-event", G_CALLBACK(on_search_key_press), &app);
 
     app.btn_lock_vault = gtk_button_new_with_label("Lock Vault");
     gtk_widget_set_can_focus(app.btn_lock_vault, FALSE);
@@ -2190,7 +2257,8 @@ int main(int argc, char **argv) {
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_select_toggle), "hg-pill-btn");
     g_signal_connect(app.btn_select_toggle, "clicked", G_CALLBACK(on_toggle_select_mode), &app);
 
-    app.btn_more_menu = gtk_button_new_from_icon_name("view-more-symbolic", GTK_ICON_SIZE_BUTTON);
+    app.btn_more_menu = gtk_button_new_with_label("⋮");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_more_menu), "hg-dots-btn");
     gtk_button_set_relief(GTK_BUTTON(app.btn_more_menu), GTK_RELIEF_NONE);
     gtk_widget_set_can_focus(app.btn_more_menu, FALSE);
     gtk_widget_set_size_request(app.btn_more_menu, 34, 34);
@@ -2241,7 +2309,8 @@ int main(int argc, char **argv) {
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_sel_done), "hg-danger-btn");
     g_signal_connect(app.btn_sel_done, "clicked", G_CALLBACK(on_sel_done_btn), &app);
 
-    app.btn_sel_compact_more = gtk_button_new_from_icon_name("view-more-symbolic", GTK_ICON_SIZE_BUTTON);
+    app.btn_sel_compact_more = gtk_button_new_with_label("⋮");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_sel_compact_more), "hg-dots-btn");
     gtk_button_set_relief(GTK_BUTTON(app.btn_sel_compact_more), GTK_RELIEF_NONE);
     gtk_widget_set_can_focus(app.btn_sel_compact_more, FALSE);
     gtk_widget_set_size_request(app.btn_sel_compact_more, 34, 34);
@@ -2286,7 +2355,13 @@ int main(int argc, char **argv) {
     gtk_container_add(GTK_CONTAINER(app.browse_event), app.content_box);
     gtk_container_add(GTK_CONTAINER(app.browse_scroll), app.browse_event);
 
-    gtk_box_pack_start(GTK_BOX(app.browse_box), hdr, FALSE, FALSE, 0);
+    GtkWidget *hdr_sc = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(hdr_sc), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(hdr_sc), FALSE);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(hdr_sc), TRUE);
+    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(hdr_sc), 120);
+    gtk_container_add(GTK_CONTAINER(hdr_sc), hdr);
+    gtk_box_pack_start(GTK_BOX(app.browse_box), hdr_sc, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.browse_box), app.browse_scroll, TRUE, TRUE, 0);
     gtk_stack_add_named(GTK_STACK(app.right_stack), app.browse_box, "browse");
 
@@ -2383,6 +2458,7 @@ int main(int argc, char **argv) {
     gtk_box_pack_end(GTK_BOX(app.viewer_hdr), app.btn_view_edit, FALSE, FALSE, 2);
 
     app.viewer_mode_stack = gtk_stack_new();
+    gtk_stack_set_homogeneous(GTK_STACK(app.viewer_mode_stack), FALSE);
 
     app.viewer_overlay = gtk_overlay_new();
     app.view_image_area = gtk_drawing_area_new();
@@ -2505,6 +2581,8 @@ int main(int argc, char **argv) {
         ui_navigate(&app, NAV_PICTURES);
         gtk_widget_queue_draw(app.win);
     }
+    gtk_window_set_focus(GTK_WINDOW(app.win), NULL);
+    g_idle_add(on_clear_initial_focus, &app);
 
     if (argc > 1 && argv[1][0] && access(argv[1], R_OK) == 0) {
         char *abs_p = realpath(argv[1], NULL);

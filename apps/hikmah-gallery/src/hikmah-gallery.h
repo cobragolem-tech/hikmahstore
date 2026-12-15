@@ -24,7 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER            "1.3.0"
+#define HG_VER            "1.3.1"
 #define HG_DEFAULT_ACCENT "#0078d7"
 #define HG_MAX_ITEMS      4096
 #define HG_MAX_ALBUMS     256
@@ -164,7 +164,17 @@ typedef struct {
     GtkWidget *canvas;
     GtkWidget *tool_stack;
     GtkWidget *tab_btns[5];
+    GtkWidget *asp_btns[6];
     GtkWidget *filter_btns[9];
+    GtkWidget *lbl_active_filter;
+    GtkWidget *btn_pen;
+    GtkWidget *btn_eraser;
+    GtkWidget *pen_swatches[8];
+    GtkWidget *txt_swatches[8];
+    GtkWidget *lbl_pen_sz;
+    GtkWidget *lbl_txt_sz;
+    int pen_col_idx;
+    int txt_col_idx;
     GtkWidget *adj_scales[11];
     GtkWidget *adj_vals[11];
     GtkWidget *scale_filter_str;
@@ -308,6 +318,8 @@ typedef struct {
     int grid_thumb_sz;
     int last_grid_cols;
     guint relayout_tid;
+    guint resp_tid;
+    bool is_narrow_normal;
     GtkWidget *more_popover;
     GtkWidget *lbl_zoom_pct;
     bool space_held;
