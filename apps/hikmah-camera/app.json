@@ -1,0 +1,12 @@
+{
+  "id": "hikmah-camera",
+  "name": "Camera",
+  "version": "1.0.0",
+  "category": "Multimedia",
+  "arch": "amd64",
+  "description": "Lightweight V4L2 Photo & Video Camera with 9-Box Rule of Thirds Grid",
+  "package": "pool/hikmah-camera_1.0.0_amd64.hik",
+  "icon": "",
+  "size_bytes": 16900,
+  "sha256": "dc15bd3bad462ef6c313db2875c9c65271aea1c23325ca9f60b2bcc05cfe7add"
+}

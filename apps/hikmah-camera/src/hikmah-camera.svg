@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="cambg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#172236"/>
+      <stop offset="100%" stop-color="#0b101b"/>
+    </linearGradient>
+    <linearGradient id="lens" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#cambg)" stroke="#2a3d5e" stroke-width="3"/>
+  <path d="M44 36 L52 26 H76 L84 36 H98 A10 10 0 0 1 108 46 V88 A10 10 0 0 1 98 98 H30 A10 10 0 0 1 20 88 V46 A10 10 0 0 1 30 36 Z" fill="#1e293b" stroke="#475569" stroke-width="3"/>
+  <circle cx="92" cy="49" r="4.5" fill="#ef4444"/>
+  <circle cx="64" cy="67" r="22" fill="#0b1120" stroke="#94a3b8" stroke-width="3.5"/>
+  <circle cx="64" cy="67" r="14.5" fill="url(#lens)"/>
+  <circle cx="64" cy="67" r="6" fill="#090d16"/>
+  <circle cx="58.5" cy="61.5" r="3" fill="#e0f2fe" opacity="0.9"/>
+</svg>
