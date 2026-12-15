@@ -7,6 +7,6 @@
   "description": "Windows 10 style Taskbar for Hikmah OS 2.0",
   "package": "pool/hikmah-taskbar_2.8.8_amd64.hik",
   "icon": "apps/hikmah-taskbar/icon.png",
-  "size_bytes": 71248,
-  "sha256": "afc55f6f35c9cbe4c51755981a6e910f9b08f327d55f76a75bd8a048c845cf7e"
+  "size_bytes": 71244,
+  "sha256": "1e6b23bcb016ffd95f6a8292456bebfb962ea3c3c5a5c26d7222b4236c43b3db"
 }
