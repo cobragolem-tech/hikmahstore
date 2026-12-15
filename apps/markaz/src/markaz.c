@@ -207,8 +207,71 @@ static void ctx_clear(GtkWidget *item, gpointer data) {
     if (t) vte_terminal_reset(t, FALSE, TRUE);
 }
 
-static void add_menu_entry(GtkWidget *menu, const char *label, GCallback cb, gpointer data) {
-    GtkWidget *mi = gtk_menu_item_new_with_label(label);
+static GtkCssProvider *g_mkz_menu_css = NULL;
+
+static void markaz_sync_menu_theme(void) {
+    gboolean dk = TRUE;
+    char accent[16] = "#0078d7";
+    const char *hd = g_get_home_dir();
+    if (hd && hd[0]) {
+        char cfg[512];
+        snprintf(cfg, sizeof(cfg), "%s/.config/hikmah/taskbar.conf", hd);
+        FILE *f = fopen(cfg, "r");
+        if (f) {
+            char ln[256];
+            while (fgets(ln, sizeof(ln), f)) {
+                ln[strcspn(ln, "\r\n")] = '\0';
+                if (strncmp(ln, "THEME=", 6) == 0) {
+                    dk = (strcmp(ln + 6, "light") != 0 && strcmp(ln + 6, "Light") != 0 && strcmp(ln + 6, "LIGHT") != 0);
+                } else if (strncmp(ln, "ACCENT_COLOR=", 13) == 0 && ln[13] == '#' && strlen(ln + 13) >= 4) {
+                    snprintf(accent, sizeof(accent), "%.15s", ln + 13);
+                }
+            }
+            fclose(f);
+        }
+    }
+
+    const char *bg   = dk ? "#23262f" : "#ffffff";
+    const char *fg   = dk ? "#f3f4f6" : "#15171c";
+    const char *sub  = dk ? "#989eab" : "#626875";
+    const char *bdr  = dk ? "#2e3340" : "#d6dbe5";
+
+    gchar *css = g_strdup_printf(
+        "menu.mkz-ctx-menu { background-color: %s; color: %s; border: 1px solid %s; border-radius: 8px; padding: 6px 0; min-width: 224px; }\n"
+        "menu.mkz-ctx-menu > menuitem { padding: 7px 14px; color: %s; font-size: 12.5px; }\n"
+        "menu.mkz-ctx-menu > menuitem:hover { background-color: %s; color: #ffffff; }\n"
+        "menu.mkz-ctx-menu > menuitem label.mkz-accel { color: %s; font-size: 11.5px; }\n"
+        "menu.mkz-ctx-menu > menuitem:hover label.mkz-accel { color: rgba(255,255,255,0.88); }\n"
+        "menu.mkz-ctx-menu > separator { background-color: %s; min-height: 1px; margin: 4px 10px; }\n",
+        bg, fg, bdr, fg, accent, sub, bdr
+    );
+
+    if (!g_mkz_menu_css) {
+        g_mkz_menu_css = gtk_css_provider_new();
+        GdkScreen *scr = gdk_screen_get_default();
+        if (scr) {
+            gtk_style_context_add_provider_for_screen(
+                scr, GTK_STYLE_PROVIDER(g_mkz_menu_css), GTK_STYLE_PROVIDER_PRIORITY_USER + 15
+            );
+        }
+    }
+    gtk_css_provider_load_from_data(g_mkz_menu_css, css, -1, NULL);
+    g_free(css);
+}
+
+static void add_menu_entry(GtkWidget *menu, const char *label, const char *accel, GCallback cb, gpointer data) {
+    GtkWidget *mi = gtk_menu_item_new();
+    GtkWidget *hb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 24);
+    GtkWidget *l_txt = gtk_label_new(label);
+    gtk_label_set_xalign(GTK_LABEL(l_txt), 0.0f);
+    gtk_box_pack_start(GTK_BOX(hb), l_txt, TRUE, TRUE, 0);
+    if (accel && accel[0]) {
+        GtkWidget *l_acc = gtk_label_new(accel);
+        gtk_label_set_xalign(GTK_LABEL(l_acc), 1.0f);
+        gtk_style_context_add_class(gtk_widget_get_style_context(l_acc), "mkz-accel");
+        gtk_box_pack_end(GTK_BOX(hb), l_acc, FALSE, FALSE, 0);
+    }
+    gtk_container_add(GTK_CONTAINER(mi), hb);
     g_signal_connect(mi, "activate", cb, data);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
 }
@@ -216,20 +279,25 @@ static void add_menu_entry(GtkWidget *menu, const char *label, GCallback cb, gpo
 static gboolean on_button_press(GtkWidget *widget, GdkEventButton *ev, gpointer user_data) {
     (void)widget;
     MarkazApp *app = (MarkazApp *)user_data;
-    if (ev->button == 3) {
+    if (ev->button == 3 && ev->type == GDK_BUTTON_PRESS) {
+        markaz_sync_menu_theme();
         GtkWidget *menu = gtk_menu_new();
-        add_menu_entry(menu, "Copy            Ctrl+Shift+C", G_CALLBACK(ctx_copy), app);
-        add_menu_entry(menu, "Paste           Ctrl+Shift+V", G_CALLBACK(ctx_paste), app);
-        add_menu_entry(menu, "Select All", G_CALLBACK(ctx_select_all), app);
+        gtk_menu_set_reserve_toggle_size(GTK_MENU(menu), FALSE);
+        gtk_style_context_add_class(gtk_widget_get_style_context(menu), "mkz-ctx-menu");
+
+        add_menu_entry(menu, "Copy",         "Ctrl+Shift+C", G_CALLBACK(ctx_copy), app);
+        add_menu_entry(menu, "Paste",        "Ctrl+Shift+V", G_CALLBACK(ctx_paste), app);
+        add_menu_entry(menu, "Select All",   NULL,           G_CALLBACK(ctx_select_all), app);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-        add_menu_entry(menu, "New Tab         Ctrl+Shift+T", G_CALLBACK(ctx_new_tab), app);
-        add_menu_entry(menu, "Close Tab       Ctrl+Shift+W", G_CALLBACK(ctx_close_tab), app);
+        add_menu_entry(menu, "New Tab",      "Ctrl+Shift+T", G_CALLBACK(ctx_new_tab), app);
+        add_menu_entry(menu, "Close Tab",    "Ctrl+Shift+W", G_CALLBACK(ctx_close_tab), app);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-        add_menu_entry(menu, "Zoom In         Ctrl++", G_CALLBACK(ctx_zoom_in), app);
-        add_menu_entry(menu, "Zoom Out        Ctrl+-", G_CALLBACK(ctx_zoom_out), app);
-        add_menu_entry(menu, "Reset Zoom      Ctrl+0", G_CALLBACK(ctx_zoom_reset), app);
+        add_menu_entry(menu, "Zoom In",      "Ctrl++",       G_CALLBACK(ctx_zoom_in), app);
+        add_menu_entry(menu, "Zoom Out",     "Ctrl+-",       G_CALLBACK(ctx_zoom_out), app);
+        add_menu_entry(menu, "Reset Zoom",   "Ctrl+0",       G_CALLBACK(ctx_zoom_reset), app);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-        add_menu_entry(menu, "Clear Screen", G_CALLBACK(ctx_clear), app);
+        add_menu_entry(menu, "Clear Screen", NULL,           G_CALLBACK(ctx_clear), app);
+
         gtk_widget_show_all(menu);
         gtk_menu_popup_at_pointer(GTK_MENU(menu), (const GdkEvent *)ev);
         return TRUE;
