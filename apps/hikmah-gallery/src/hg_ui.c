@@ -42,14 +42,24 @@ static void ui_apply_css(GalApp *app) {
         "button.hg-nav-active:hover { background-color: %s; color: #ffffff; }\n"
         "button.hg-icon-btn { background-color: transparent; background-image: none; color: %s; border: none; border-radius: 999px; min-width: 34px; min-height: 34px; padding: 0; margin: 0; }\n"
         "button.hg-icon-btn:hover { background-color: rgba(128,128,128,0.22); }\n"
-        "button.hg-pill-btn { background-color: %s; background-image: none; color: %s; border: 1px solid %s; border-radius: 999px; padding: 5px 13px; font-size: 12px; font-weight: 600; }\n"
+        ".hg-hdr-bar { min-height: 60px; padding: 0 14px; border-bottom: 1px solid rgba(128,128,128,0.12); }\n"
+        "button.hg-pill-btn { background-color: %s; background-image: none; color: %s; border: 1px solid %s; border-radius: 999px; min-height: 32px; padding: 0 14px; font-size: 12px; font-weight: 600; }\n"
         "button.hg-pill-btn:hover { background-color: %s; color: #ffffff; border-color: %s; }\n"
-        "button.hg-pill-btn:disabled { opacity: 0.42; }\n"
-        "button.hg-pill-active { background-color: %s; color: #ffffff; border-color: %s; }\n"
-        "button.hg-danger-btn { background-color: rgba(229,57,53,0.16); background-image: none; color: #ff5c63; border: 1px solid rgba(229,57,53,0.45); border-radius: 999px; padding: 5px 13px; font-size: 12px; font-weight: 700; }\n"
+        "button.hg-pill-btn:disabled { opacity: 0.40; }\n"
+        "button.hg-pill-active { background-color: %s; background-image: none; color: #ffffff; border: 1px solid %s; border-radius: 999px; min-height: 32px; padding: 0 14px; font-size: 12px; font-weight: 600; }\n"
+        "button.hg-pill-active:hover { opacity: 0.90; }\n"
+        "button.hg-pill-active:disabled { opacity: 0.40; }\n"
+        "button.hg-danger-btn { background-color: rgba(229,57,53,0.16); background-image: none; color: #ff5c63; border: 1px solid rgba(229,57,53,0.45); border-radius: 999px; min-height: 32px; padding: 0 14px; font-size: 12px; font-weight: 700; }\n"
         "button.hg-danger-btn:hover { background-color: #e53935; color: #ffffff; }\n"
-        ".hg-sel-pill { background-color: rgba(33,118,255,0.18); color: #63a4ff; border: 1px solid rgba(33,118,255,0.45); border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 700; }\n"
-        ".hg-search { background-color: %s; color: %s; border: 1px solid %s; border-radius: 999px; padding: 4px 12px; }\n"
+        ".hg-sel-pill { background-color: rgba(33,118,255,0.18); color: #63a4ff; border: 1px solid rgba(33,118,255,0.45); border-radius: 999px; min-height: 32px; padding: 0 12px; font-size: 12px; font-weight: 700; }\n"
+        ".hg-search { background-color: %s; color: %s; border: 1px solid %s; border-radius: 999px; min-height: 32px; padding: 0 12px; }\n"
+        ".hg-fav-on { color: #f5b400; }\n"
+        ".hg-info-circle { border: 1.6px solid currentColor; border-radius: 999px; min-width: 18px; min-height: 18px; font-family: serif; font-weight: 800; font-size: 12px; }\n"
+        "scrollbar { background-color: transparent; border: none; }\n"
+        "scrollbar trough { background-color: transparent; border: none; min-width: 8px; min-height: 8px; }\n"
+        "scrollbar slider { background-color: rgba(140,148,165,0.30); border-radius: 999px; min-width: 6px; min-height: 36px; margin: 2px; border: none; }\n"
+        "scrollbar slider:hover { background-color: rgba(140,148,165,0.55); }\n"
+        "scrollbar slider:active { background-color: rgba(140,148,165,0.75); }\n"
         ".hg-tile { background-color: %s; border: 2px solid %s; border-radius: 12px; padding: 4px; transition: background-color 110ms ease, border-color 110ms ease; }\n"
         ".hg-tile:hover { background-color: %s; border-color: rgba(160,170,190,0.68); }\n"
         ".hg-tile-sel { background-color: #2176ff; border: 2px solid #6bb0ff; }\n"
@@ -689,7 +699,8 @@ static void on_ctx_info(GtkMenuItem *mi, gpointer data) {
     GalApp *app = (GalApp *)data;
     int fpos = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(mi), "fpos"));
     if (fpos < 0 || fpos >= app->filtered_count) return;
-    ui_show_info_popover(app, &app->items[app->filtered[fpos]], app->lbl_header);
+    GtkWidget *anchor = (fpos >= 0 && fpos < app->rendered_count && app->tile_evbs[fpos]) ? app->tile_evbs[fpos] : app->lbl_header;
+    ui_show_info_popover(app, &app->items[app->filtered[fpos]], anchor);
 }
 static void on_ctx_restore_trash(GtkMenuItem *mi, gpointer data) {
     GalApp *app = (GalApp *)data;
@@ -962,7 +973,7 @@ static GtkWidget *make_media_tile(GalApp *app, int fpos) {
     GtkWidget *ov = gtk_overlay_new();
     gtk_widget_set_size_request(ov, HG_THUMB_SZ, HG_THUMB_SZ);
 
-    GdkPixbuf *pb = hg_get_thumb(app, it, HG_THUMB_SZ - 2);
+    GdkPixbuf *pb = hg_get_thumb(app, it, HG_THUMB_SZ);
     GtkWidget *img;
     if (pb) {
         img = gtk_image_new_from_pixbuf(pb);
@@ -1044,7 +1055,9 @@ static void ui_render_browse(GalApp *app) {
         gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(flow), 12);
         gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(flow), 12);
         gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(flow), FALSE);
-        gtk_widget_set_halign(flow, GTK_ALIGN_START);
+        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), 12);
+        gtk_widget_set_hexpand(flow, TRUE);
+        gtk_widget_set_halign(flow, GTK_ALIGN_FILL);
 
         const char *q = gtk_entry_get_text(GTK_ENTRY(app->search_entry));
         int shown = 0;
@@ -1089,6 +1102,8 @@ static void ui_render_browse(GalApp *app) {
             gtk_box_pack_start(GTK_BOX(vb), lc, FALSE, FALSE, 0);
             gtk_container_add(GTK_CONTAINER(btn), vb);
             gtk_flow_box_insert(GTK_FLOW_BOX(flow), btn, -1);
+            GtkWidget *fbc = gtk_widget_get_parent(btn);
+            if (fbc) { gtk_widget_set_halign(fbc, GTK_ALIGN_START); gtk_widget_set_valign(fbc, GTK_ALIGN_START); }
         }
 
         if (shown == 0) {
@@ -1140,11 +1155,15 @@ static void ui_render_browse(GalApp *app) {
             gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(cur_flow), 10);
             gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(cur_flow), 10);
             gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(cur_flow), FALSE);
-            gtk_widget_set_halign(cur_flow, GTK_ALIGN_START);
+            gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(cur_flow), 16);
+            gtk_widget_set_hexpand(cur_flow, TRUE);
+            gtk_widget_set_halign(cur_flow, GTK_ALIGN_FILL);
             gtk_box_pack_start(GTK_BOX(app->content_box), cur_flow, FALSE, FALSE, 0);
         }
         GtkWidget *tile = make_media_tile(app, f);
         gtk_flow_box_insert(GTK_FLOW_BOX(cur_flow), tile, -1);
+        GtkWidget *fbc = gtk_widget_get_parent(tile);
+        if (fbc) { gtk_widget_set_halign(fbc, GTK_ALIGN_START); gtk_widget_set_valign(fbc, GTK_ALIGN_START); }
     }
 
     gtk_widget_show_all(app->content_box);
@@ -1222,11 +1241,12 @@ static void ui_show_info_popover(GalApp *app, const MediaItem *it, GtkWidget *an
         meta.camera[0] ? "Camera:  " : "", meta.camera, meta.camera[0] ? "\n" : "",
         it->orig_path[0] ? it->orig_path : it->fullpath);
 
+    GtkPositionType pos = app->in_viewer ? GTK_POS_BOTTOM : GTK_POS_RIGHT;
     if (!app->info_popover) {
         app->info_popover = gtk_popover_new(anchor);
-        gtk_popover_set_position(GTK_POPOVER(app->info_popover), GTK_POS_BOTTOM);
+        gtk_popover_set_position(GTK_POPOVER(app->info_popover), pos);
         app->lbl_info_body = gtk_label_new("");
-        gtk_label_set_selectable(GTK_LABEL(app->lbl_info_body), TRUE);
+        gtk_widget_set_can_focus(app->lbl_info_body, FALSE);
         gtk_label_set_xalign(GTK_LABEL(app->lbl_info_body), 0.0f);
         gtk_label_set_line_wrap(GTK_LABEL(app->lbl_info_body), TRUE);
         gtk_label_set_max_width_chars(GTK_LABEL(app->lbl_info_body), 44);
@@ -1234,6 +1254,7 @@ static void ui_show_info_popover(GalApp *app, const MediaItem *it, GtkWidget *an
         gtk_widget_show(app->lbl_info_body);
     } else {
         gtk_popover_set_relative_to(GTK_POPOVER(app->info_popover), anchor);
+        gtk_popover_set_position(GTK_POPOVER(app->info_popover), pos);
     }
     gtk_label_set_text(GTK_LABEL(app->lbl_info_body), body);
     gtk_popover_popup(GTK_POPOVER(app->info_popover));
@@ -1331,7 +1352,9 @@ static void ui_open_viewer(GalApp *app, int fpos) {
 
     MediaItem *it = &app->items[app->filtered[fpos]];
     gtk_label_set_text(GTK_LABEL(app->lbl_view_title), it->filename);
-    gtk_button_set_label(GTK_BUTTON(app->btn_view_fav), it->is_fav ? "★" : "☆");
+    gtk_image_set_from_icon_name(GTK_IMAGE(app->img_view_fav), it->is_fav ? "starred-symbolic" : "non-starred-symbolic", GTK_ICON_SIZE_BUTTON);
+    if (it->is_fav) gtk_style_context_add_class(gtk_widget_get_style_context(app->btn_view_fav), "hg-fav-on");
+    else            gtk_style_context_remove_class(gtk_widget_get_style_context(app->btn_view_fav), "hg-fav-on");
 
     gtk_widget_hide(app->left_spacer);
     gtk_widget_hide(app->sidebar_revealer);
@@ -1496,7 +1519,10 @@ static void on_view_fav_btn(GtkButton *b, gpointer d) {
     GalApp *app = (GalApp *)d;
     if (app->view_filtered_pos < 0 || app->view_filtered_pos >= app->filtered_count) return;
     bool nf = hg_fav_toggle(app, app->items[app->filtered[app->view_filtered_pos]].fullpath);
-    gtk_button_set_label(b, nf ? "★" : "☆");
+    (void)b;
+    gtk_image_set_from_icon_name(GTK_IMAGE(app->img_view_fav), nf ? "starred-symbolic" : "non-starred-symbolic", GTK_ICON_SIZE_BUTTON);
+    if (nf) gtk_style_context_add_class(gtk_widget_get_style_context(app->btn_view_fav), "hg-fav-on");
+    else    gtk_style_context_remove_class(gtk_widget_get_style_context(app->btn_view_fav), "hg-fav-on");
 }
 static void on_view_rot_btn(GtkButton *b, gpointer d) {
     (void)b;
@@ -1744,7 +1770,8 @@ int main(int argc, char **argv) {
     app.browse_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 
     GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_container_set_border_width(GTK_CONTAINER(hdr), 12);
+    gtk_widget_set_size_request(hdr, -1, 60);
+    gtk_style_context_add_class(gtk_widget_get_style_context(hdr), "hg-hdr-bar");
 
     app.btn_menu = gtk_button_new_from_icon_name("open-menu-symbolic", GTK_ICON_SIZE_BUTTON);
     gtk_button_set_relief(GTK_BUTTON(app.btn_menu), GTK_RELIEF_NONE);
@@ -1762,6 +1789,7 @@ int main(int argc, char **argv) {
     g_signal_connect(app.btn_back_album, "clicked", G_CALLBACK(on_nav_btn_clicked), &app);
 
     GtkWidget *tcol = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_valign(tcol, GTK_ALIGN_CENTER);
     app.lbl_header = gtk_label_new("Pictures");
     gtk_label_set_xalign(GTK_LABEL(app.lbl_header), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.lbl_header), "hg-title");
@@ -1773,6 +1801,7 @@ int main(int argc, char **argv) {
 
     /* Right Header Group A: Normal Mode [Search] [Lock Vault] [+ Album] [Select] [⋮] */
     app.hdr_normal_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_valign(app.hdr_normal_box, GTK_ALIGN_CENTER);
 
     app.search_entry = gtk_search_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app.search_entry), "Search media...");
@@ -1811,6 +1840,7 @@ int main(int argc, char **argv) {
 
     /* Right Header Group B: Selection Mode (replaces Searchbar cleanly!) */
     app.hdr_sel_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_valign(app.hdr_sel_box, GTK_ALIGN_CENTER);
 
     app.lbl_sel_pill = gtk_label_new("0 selected");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.lbl_sel_pill), "hg-sel-pill");
@@ -1837,6 +1867,7 @@ int main(int argc, char **argv) {
 
     app.btn_sel_actions = gtk_button_new_with_label("Actions ▾");
     gtk_widget_set_can_focus(app.btn_sel_actions, FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_sel_actions), "hg-pill-btn");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_sel_actions), "hg-pill-active");
     g_signal_connect(app.btn_sel_actions, "clicked", G_CALLBACK(on_sel_actions_dropdown), &app);
 
@@ -1897,7 +1928,12 @@ int main(int argc, char **argv) {
     gtk_label_set_ellipsize(GTK_LABEL(app.lbl_view_title), PANGO_ELLIPSIZE_MIDDLE);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.lbl_view_title), "hg-title");
 
-    app.btn_view_fav = gtk_button_new_with_label("☆");
+    app.btn_view_fav = gtk_button_new();
+    gtk_button_set_relief(GTK_BUTTON(app.btn_view_fav), GTK_RELIEF_NONE);
+    app.img_view_fav = gtk_image_new_from_icon_name("non-starred-symbolic", GTK_ICON_SIZE_BUTTON);
+    gtk_image_set_pixel_size(GTK_IMAGE(app.img_view_fav), 18);
+    gtk_button_set_image(GTK_BUTTON(app.btn_view_fav), app.img_view_fav);
+    gtk_widget_set_size_request(app.btn_view_fav, 34, 34);
     gtk_widget_set_can_focus(app.btn_view_fav, FALSE);
     gtk_widget_set_tooltip_text(app.btn_view_fav, "Favorite");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_view_fav), "hg-icon-btn");
@@ -1931,8 +1967,14 @@ int main(int argc, char **argv) {
     gtk_style_context_add_class(gtk_widget_get_style_context(vb_del), "hg-icon-btn");
     g_signal_connect(vb_del, "clicked", G_CALLBACK(on_view_del_btn), &app);
 
-    app.btn_view_info = gtk_button_new_from_icon_name("dialog-information-symbolic", GTK_ICON_SIZE_BUTTON);
+    app.btn_view_info = gtk_button_new();
     gtk_button_set_relief(GTK_BUTTON(app.btn_view_info), GTK_RELIEF_NONE);
+    GtkWidget *ilbl = gtk_label_new("i");
+    gtk_widget_set_halign(ilbl, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(ilbl, GTK_ALIGN_CENTER);
+    gtk_style_context_add_class(gtk_widget_get_style_context(ilbl), "hg-info-circle");
+    gtk_container_add(GTK_CONTAINER(app.btn_view_info), ilbl);
+    gtk_widget_set_size_request(app.btn_view_info, 34, 34);
     gtk_widget_set_can_focus(app.btn_view_info, FALSE);
     gtk_widget_set_tooltip_text(app.btn_view_info, "File Info (i)");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_view_info), "hg-icon-btn");

@@ -24,7 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER            "1.1.1"
+#define HG_VER            "1.1.2"
 #define HG_DEFAULT_ACCENT "#0078d7"
 #define HG_MAX_ITEMS      4096
 #define HG_MAX_ALBUMS     256
@@ -182,6 +182,7 @@ typedef struct {
     GtkWidget *lbl_view_title;
     GtkWidget *btn_view_info;
     GtkWidget *btn_view_fav;
+    GtkWidget *img_view_fav;
     GtkWidget *btn_view_rot;
     GtkWidget *viewer_mode_stack;
     GtkWidget *viewer_overlay;

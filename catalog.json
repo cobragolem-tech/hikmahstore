@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-15T04:59:28Z",
+  "updated_utc": "2026-12-15T05:12:17Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -31,14 +31,14 @@
     {
       "id": "hikmah-gallery",
       "name": "Gallery",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "category": "Graphics",
       "arch": "amd64",
       "description": "Photos, Albums, Live Multi-Select, Hidden Vault & Embedded Video Player for Hikmah OS 2.0",
-      "package": "pool/hikmah-gallery_1.1.1_amd64.hik",
+      "package": "pool/hikmah-gallery_1.1.2_amd64.hik",
       "icon": "",
-      "size_bytes": 42200,
-      "sha256": "bb63fe65da882eff3ea05dd830c7c285244fe3b6b2530cd248f8a014995e7f4f"
+      "size_bytes": 42760,
+      "sha256": "4ecfa9c0e1e670f06c26dcc1bbb2e1c00955bc320b9da79723dc8a9f79e543fd"
     },
     {
       "id": "hikmah-notes",
