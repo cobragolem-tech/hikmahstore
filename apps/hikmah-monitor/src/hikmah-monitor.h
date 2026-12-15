@@ -28,7 +28,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 
-#define HM_VER            "1.0.1"
+#define HM_VER            "1.0.2"
 #define HM_DEFAULT_ACCENT "#0078d7"
 #define HM_MAX_PROCS      1024
 #define HM_MAX_CORES      64
