@@ -5,7 +5,7 @@ Official custom app repository for **Hikmah OS 2.0 (Zahida)** (`.hik` packages).
 | App | Package ID | Version | Category | Package File | Size |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Calculator** | `hikmah-calculator` | `1.1.1` | Utilities | `pool/hikmah-calculator_1.1.1_amd64.hik` | 23 KB |
-| **Camera** | `hikmah-camera` | `1.0.0` | Multimedia | `pool/hikmah-camera_1.0.0_amd64.hik` | 16 KB |
+| **Camera** | `hikmah-camera` | `1.0.1` | Multimedia | `pool/hikmah-camera_1.0.1_amd64.hik` | 16 KB |
 | **Clipboard & Emoji** | `hikmah-clipboard` | `2.0.0` | System | `pool/hikmah-clipboard_2.0.0_amd64.hik` | 33 KB |
 | **Hikmah Control Center** | `hikmah-controlcenter` | `2.9.1` | System | `pool/hikmah-controlcenter_2.9.1_amd64.hik` | 57 KB |
 | **Gallery** | `hikmah-gallery` | `1.3.3` | Graphics | `pool/hikmah-gallery_1.3.3_amd64.hik` | 65 KB |

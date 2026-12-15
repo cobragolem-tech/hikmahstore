@@ -25,7 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HCAM_VER            "1.0.0"
+#define HCAM_VER            "1.0.1"
 #define HCAM_DEFAULT_ACCENT "#0078d7"
 #define HCAM_MAX_DEVS       8
 #define HCAM_V4L2_BUFS      4
@@ -107,6 +107,9 @@ typedef struct {
     time_t rec_start;
     char rec_path[768];
     pthread_mutex_t rec_mtx;
+    pthread_t rec_thread;
+    bool rec_thread_alive;
+    int rec_w, rec_h;
 
     char last_file[768];
     bool last_is_video;

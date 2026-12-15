@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-15T17:07:36Z",
+  "updated_utc": "2026-12-15T17:15:38Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -19,14 +19,14 @@
     {
       "id": "hikmah-camera",
       "name": "Camera",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "Multimedia",
       "arch": "amd64",
-      "description": "Lightweight V4L2 Photo & Video Camera with 9-Box Rule of Thirds Grid",
-      "package": "pool/hikmah-camera_1.0.0_amd64.hik",
+      "description": "Lightweight V4L2 Photo & Video Camera with 9-Box Grid & 20FPS Recorder",
+      "package": "pool/hikmah-camera_1.0.1_amd64.hik",
       "icon": "",
-      "size_bytes": 16900,
-      "sha256": "dc15bd3bad462ef6c313db2875c9c65271aea1c23325ca9f60b2bcc05cfe7add"
+      "size_bytes": 17008,
+      "sha256": "505acccc0a4f5b546a7a1dd2a40eb6e41d73027920524c543229f2d96ee96c1f"
     },
     {
       "id": "hikmah-clipboard",

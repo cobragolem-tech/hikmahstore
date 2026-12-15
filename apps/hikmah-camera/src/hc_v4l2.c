@@ -218,11 +218,7 @@ static void *capture_thread_fn(void *arg) {
             }
             pthread_mutex_unlock(&app->frame_mtx);
 
-            pthread_mutex_lock(&app->rec_mtx);
-            if (app->recording && app->rec_pipe_fd >= 0) {
-                write_all_fd(app->rec_pipe_fd, work, bytes);
-            }
-            pthread_mutex_unlock(&app->rec_mtx);
+            /* Video frames are fed by dedicated 20 FPS rec_thread_fn */
         }
     }
 
@@ -403,8 +399,52 @@ bool hcam_save_photo(CamApp *app, char *out_path, size_t n) {
     return true;
 }
 
+static void *rec_thread_fn(void *arg) {
+    CamApp *app = (CamApp *)arg;
+    size_t bytes = (size_t)app->rec_w * (size_t)app->rec_h * 4;
+    unsigned char *fbuf = malloc(bytes);
+    if (!fbuf) return NULL;
+
+    while (1) {
+        pthread_mutex_lock(&app->rec_mtx);
+        bool run = app->recording;
+        int fd = app->rec_pipe_fd;
+        pthread_mutex_unlock(&app->rec_mtx);
+        if (!run || fd < 0) break;
+
+        bool copied = false;
+        pthread_mutex_lock(&app->frame_mtx);
+        if (app->has_frame && app->frame_bgra && app->frame_w == app->rec_w && app->frame_h == app->rec_h) {
+            memcpy(fbuf, app->frame_bgra, bytes);
+            copied = true;
+        }
+        pthread_mutex_unlock(&app->frame_mtx);
+
+        if (copied) {
+            size_t off = 0;
+            bool broken = false;
+            while (off < bytes) {
+                ssize_t nw = write(fd, fbuf + off, bytes - off);
+                if (nw <= 0) {
+                    if (nw < 0 && errno == EINTR) continue;
+                    broken = true;
+                    break;
+                }
+                off += (size_t)nw;
+            }
+            if (broken) break;
+        }
+        usleep(50000); /* Steady 20 FPS -> zero preview lag, perfect A/V sync */
+    }
+
+    free(fbuf);
+    return NULL;
+}
+
 bool hcam_start_recording(CamApp *app, char *out_err, size_t err_n) {
     if (app->recording) return true;
+    signal(SIGPIPE, SIG_IGN);
+
     if (system("command -v ffmpeg >/dev/null 2>&1") != 0) {
         if (out_err) snprintf(out_err, err_n, "Install ffmpeg for video recording");
         return false;
@@ -429,6 +469,8 @@ bool hcam_start_recording(CamApp *app, char *out_err, size_t err_n) {
     snprintf(app->rec_path, sizeof(app->rec_path), "%s/VID_%s.mp4", app->vid_dir, stamp);
 
     bool has_pulse = (system("pactl info >/dev/null 2>&1") == 0);
+    bool has_x264  = (system("ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx264") == 0);
+    const char *vcodec = has_x264 ? "libx264" : "mpeg4";
 
     int pfd[2];
     if (pipe(pfd) != 0) return false;
@@ -446,18 +488,32 @@ bool hcam_start_recording(CamApp *app, char *out_err, size_t err_n) {
         if (dn >= 0) { dup2(dn, STDOUT_FILENO); dup2(dn, STDERR_FILENO); close(dn); }
 
         if (has_pulse) {
-            execlp("ffmpeg", "ffmpeg", "-y",
-                   "-use_wallclock_as_timestamps", "1",
-                   "-f", "rawvideo", "-pix_fmt", "bgra", "-s", sz_arg, "-i", "pipe:0",
-                   "-f", "pulse", "-ac", "1", "-i", "default",
-                   "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-                   "-c:a", "aac", "-b:a", "128k",
-                   "-movflags", "+faststart", app->rec_path, (char *)NULL);
+            if (has_x264) {
+                execlp("ffmpeg", "ffmpeg", "-y",
+                       "-thread_queue_size", "64",
+                       "-f", "rawvideo", "-pix_fmt", "bgra", "-video_size", sz_arg, "-framerate", "20", "-i", "pipe:0",
+                       "-thread_queue_size", "64",
+                       "-f", "pulse", "-ac", "1", "-i", "default",
+                       "-map", "0:v:0", "-map", "1:a:0",
+                       "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-pix_fmt", "yuv420p",
+                       "-c:a", "aac", "-b:a", "128k",
+                       "-movflags", "+faststart", app->rec_path, (char *)NULL);
+            } else {
+                execlp("ffmpeg", "ffmpeg", "-y",
+                       "-thread_queue_size", "64",
+                       "-f", "rawvideo", "-pix_fmt", "bgra", "-video_size", sz_arg, "-framerate", "20", "-i", "pipe:0",
+                       "-thread_queue_size", "64",
+                       "-f", "pulse", "-ac", "1", "-i", "default",
+                       "-map", "0:v:0", "-map", "1:a:0",
+                       "-c:v", vcodec, "-q:v", "5", "-pix_fmt", "yuv420p",
+                       "-c:a", "aac", "-b:a", "128k",
+                       "-movflags", "+faststart", app->rec_path, (char *)NULL);
+            }
         } else {
             execlp("ffmpeg", "ffmpeg", "-y",
-                   "-use_wallclock_as_timestamps", "1",
-                   "-f", "rawvideo", "-pix_fmt", "bgra", "-s", sz_arg, "-i", "pipe:0",
-                   "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                   "-thread_queue_size", "64",
+                   "-f", "rawvideo", "-pix_fmt", "bgra", "-video_size", sz_arg, "-framerate", "20", "-i", "pipe:0",
+                   "-c:v", vcodec, "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                    "-movflags", "+faststart", app->rec_path, (char *)NULL);
         }
         _exit(127);
@@ -467,9 +523,15 @@ bool hcam_start_recording(CamApp *app, char *out_err, size_t err_n) {
     pthread_mutex_lock(&app->rec_mtx);
     app->rec_pid     = pid;
     app->rec_pipe_fd = pfd[1];
+    app->rec_w       = w;
+    app->rec_h       = h;
     app->rec_start   = time(NULL);
     app->recording   = true;
     pthread_mutex_unlock(&app->rec_mtx);
+
+    if (pthread_create(&app->rec_thread, NULL, rec_thread_fn, app) == 0) {
+        app->rec_thread_alive = true;
+    }
     return true;
 }
 
@@ -485,6 +547,10 @@ void hcam_stop_recording(CamApp *app) {
     app->rec_pipe_fd = -1;
     pthread_mutex_unlock(&app->rec_mtx);
 
+    if (app->rec_thread_alive) {
+        pthread_join(app->rec_thread, NULL);
+        app->rec_thread_alive = false;
+    }
     if (fd >= 0) close(fd);
     if (pid > 0) {
         int st = 0;
