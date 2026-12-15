@@ -1,12 +1,12 @@
 {
   "id": "hikmah-controlcenter",
   "name": "Hikmah Control Center",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "category": "System",
   "arch": "amd64",
   "description": "Quick Settings & Control Center for Hikmah OS 2.0",
-  "package": "pool/hikmah-controlcenter_2.9.0_amd64.hik",
+  "package": "pool/hikmah-controlcenter_2.9.1_amd64.hik",
   "icon": "",
-  "size_bytes": 59120,
-  "sha256": "a7b73181b02e509d36957920029c2a56cd1a9c61c6185ea7adf0d0081a32501a"
+  "size_bytes": 59292,
+  "sha256": "a068c38ebc7e3e8e218d16c03e03516a2838630736ea4d00c5a254a0b1003fbf"
 }
