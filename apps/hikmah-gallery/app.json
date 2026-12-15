@@ -1,12 +1,12 @@
 {
   "id": "hikmah-gallery",
   "name": "Gallery",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "category": "Graphics",
   "arch": "amd64",
   "description": "Photos, Albums, Tight Zoomable Grid & Pro Video Player for Hikmah OS 2.0",
-  "package": "pool/hikmah-gallery_1.2.0_amd64.hik",
+  "package": "pool/hikmah-gallery_1.2.1_amd64.hik",
   "icon": "",
-  "size_bytes": 46224,
-  "sha256": "01684ba2e5b8df8413e069622223dfa8f3cc056118d9a6ea411ebb978f5d27e9"
+  "size_bytes": 46236,
+  "sha256": "8f5cc777818d4d563f0a84c5866b0edf97cf1b09feb43ea75184520446b21e15"
 }

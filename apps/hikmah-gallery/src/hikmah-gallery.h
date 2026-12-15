@@ -24,7 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER            "1.2.0"
+#define HG_VER            "1.2.1"
 #define HG_DEFAULT_ACCENT "#0078d7"
 #define HG_MAX_ITEMS      4096
 #define HG_MAX_ALBUMS     256
@@ -222,6 +222,7 @@ typedef struct {
     int view_rot;
     int grid_thumb_sz;
     int last_grid_cols;
+    guint relayout_tid;
     GtkWidget *more_popover;
     GtkWidget *lbl_zoom_pct;
     bool space_held;

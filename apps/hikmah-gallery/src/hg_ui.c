@@ -60,12 +60,12 @@ static void ui_apply_css(GalApp *app) {
         "scrollbar slider { background-color: rgba(140,148,165,0.30); border-radius: 999px; min-width: 6px; min-height: 36px; margin: 2px; border: none; }\n"
         "scrollbar slider:hover { background-color: rgba(140,148,165,0.55); }\n"
         "scrollbar slider:active { background-color: rgba(140,148,165,0.75); }\n"
-        ".hg-tile { background-color: %s; border: 2px solid %s; border-radius: 12px; padding: 4px; transition: background-color 110ms ease, border-color 110ms ease; }\n"
+        ".hg-tile { background-color: %s; border: 2px solid %s; border-radius: 0px; padding: 2px; transition: background-color 110ms ease, border-color 110ms ease; }\n"
         ".hg-tile:hover { background-color: %s; border-color: rgba(160,170,190,0.68); }\n"
         ".hg-tile-sel { background-color: #2176ff; border: 2px solid #6bb0ff; }\n"
         ".hg-tile-sel:hover { background-color: #2c82ff; border-color: #8cc4ff; }\n"
-        ".hg-sel-wash { background-color: rgba(33,118,255,0.34); border-radius: 8px; }\n"
-        ".hg-album-card { background-color: %s; border: 1.5px solid %s; border-radius: 14px; padding: 8px; }\n"
+        ".hg-sel-wash { background-color: rgba(33,118,255,0.34); border-radius: 0px; }\n"
+        ".hg-album-card { background-color: %s; border: 1.5px solid %s; border-radius: 4px; padding: 6px; }\n"
         ".hg-album-card:hover { background-color: %s; border-color: %s; }\n"
         ".hg-badge { background-color: rgba(0,0,0,0.72); color: #ffffff; border-radius: 6px; padding: 2px 6px; font-size: 10.5px; font-weight: 700; }\n"
         ".hg-check-on { background-color: #2176ff; color: #ffffff; border: 1.5px solid #ffffff; border-radius: 999px; min-width: 22px; min-height: 22px; font-size: 12px; font-weight: 800; }\n"
@@ -971,7 +971,7 @@ static GtkWidget *make_media_tile(GalApp *app, int fpos) {
 
     GtkWidget *frame = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
-    gtk_widget_set_size_request(frame, tsz + 12, tsz + 12);
+    gtk_widget_set_size_request(frame, tsz + 8, tsz + 8);
     gtk_style_context_add_class(gtk_widget_get_style_context(frame), "hg-tile");
     if (it->selected) gtk_style_context_add_class(gtk_widget_get_style_context(frame), "hg-tile-sel");
 
@@ -1822,6 +1822,17 @@ static void update_responsive(GalApp *app, int w) {
     }
 }
 
+static gboolean on_deferred_relayout(gpointer data) {
+    GalApp *app = (GalApp *)data;
+    app->relayout_tid = 0;
+    if (!app->in_viewer && (app->filtered_count > 0 || app->nav == NAV_ALBUMS)) {
+        int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
+        int nc = (app->nav == NAV_ALBUMS) ? calc_grid_cols(app, tsz + 16, 10) : calc_grid_cols(app, tsz + 8, 8);
+        if (nc != app->last_grid_cols) ui_render_browse(app);
+    }
+    return G_SOURCE_REMOVE;
+}
+
 static void on_win_alloc(GtkWidget *w, GtkAllocation *a, gpointer d) {
     (void)w;
     GalApp *app = (GalApp *)d;
@@ -1829,8 +1840,10 @@ static void on_win_alloc(GtkWidget *w, GtkAllocation *a, gpointer d) {
     update_responsive(app, a->width);
     if (!app->in_viewer && (app->filtered_count > 0 || app->nav == NAV_ALBUMS)) {
         int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
-        int nc = (app->nav == NAV_ALBUMS) ? calc_grid_cols(app, tsz + 20, 10) : calc_grid_cols(app, tsz + 12, 8);
-        if (nc != app->last_grid_cols && app->last_grid_cols > 0) ui_render_browse(app);
+        int nc = (app->nav == NAV_ALBUMS) ? calc_grid_cols(app, tsz + 16, 10) : calc_grid_cols(app, tsz + 8, 8);
+        if (nc != app->last_grid_cols && app->relayout_tid == 0) {
+            app->relayout_tid = g_timeout_add(45, on_deferred_relayout, app);
+        }
     }
 }
 static gboolean on_win_state(GtkWidget *w, GdkEventWindowState *ev, gpointer d) {
@@ -1918,7 +1931,7 @@ int main(int argc, char **argv) {
     gtk_widget_set_name(app.win, "hg-win");
     gtk_window_set_title(GTK_WINDOW(app.win), "Gallery");
     gtk_window_set_default_size(GTK_WINDOW(app.win), 1060, 670);
-    gtk_widget_set_size_request(app.win, 440, 480);
+    gtk_widget_set_size_request(app.win, 360, 400);
     gtk_window_set_icon_name(GTK_WINDOW(app.win), "hikmah-gallery");
     g_signal_connect(app.win, "delete-event",       G_CALLBACK(on_win_delete), &app);
     g_signal_connect(app.win, "key-press-event",    G_CALLBACK(on_key_press),   &app);
@@ -1976,7 +1989,7 @@ int main(int argc, char **argv) {
 
     app.search_entry = gtk_search_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app.search_entry), "Search media...");
-    gtk_widget_set_size_request(app.search_entry, 185, -1);
+    gtk_widget_set_size_request(app.search_entry, 118, -1);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.search_entry), "hg-search");
     g_signal_connect(app.search_entry, "search-changed", G_CALLBACK(on_search_changed), &app);
 
@@ -2063,7 +2076,9 @@ int main(int argc, char **argv) {
 
     /* Non-blocking Scrollable Content + Live 60fps Blue Rubberband */
     app.browse_scroll = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(app.browse_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(app.browse_scroll), GTK_POLICY_EXTERNAL, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(app.browse_scroll), FALSE);
+    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(app.browse_scroll), 200);
     gtk_widget_add_events(app.browse_scroll, GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
     g_signal_connect(app.browse_scroll, "scroll-event", G_CALLBACK(on_browse_scroll_zoom), &app);
 
@@ -2279,7 +2294,9 @@ int main(int argc, char **argv) {
     gtk_widget_hide(app.hdr_sel_box);
 
     if (ask_first_time_permission(&app)) {
+        while (gtk_events_pending()) gtk_main_iteration_do(FALSE);
         ui_navigate(&app, NAV_PICTURES);
+        gtk_widget_queue_draw(app.win);
     }
 
     if (argc > 1 && argv[1][0] && access(argv[1], R_OK) == 0) {
