@@ -19,6 +19,212 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, do
     cairo_close_path(cr);
 }
 
+
+/* ==================== FLUENT-STYLE CAIRO VECTOR ICONS (18x18) ==================== */
+typedef enum {
+    HS_IC_RECT  = 0,
+    HS_IC_FREE  = 1,
+    HS_IC_WIN   = 2,
+    HS_IC_FULL  = 3,
+    HS_IC_TIME  = 4,
+    HS_IC_SAVE  = 5,
+    HS_IC_CLOSE = 6
+} HsIconKind;
+
+static gboolean on_rgba_bg_draw(GtkWidget *w, cairo_t *cr, gpointer data) {
+    (void)w; (void)data;
+    cairo_save(cr);
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.0);
+    cairo_paint(cr);
+    cairo_restore(cr);
+    return FALSE;
+}
+
+static void hs_set_rgba_visual(GtkWidget *win) {
+    GdkScreen *scr = gtk_widget_get_screen(win);
+    if (!scr) return;
+    GdkVisual *vis = gdk_screen_get_rgba_visual(scr);
+    if (vis) {
+        gtk_widget_set_visual(win, vis);
+        gtk_widget_set_app_paintable(win, TRUE);
+        g_signal_connect(win, "draw", G_CALLBACK(on_rgba_bg_draw), NULL);
+    }
+}
+
+static gboolean on_hs_icon_draw(GtkWidget *w, cairo_t *cr, gpointer data) {
+    (void)data;
+    HsIconKind k = (HsIconKind)GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "hs-ic"));
+    GtkStyleContext *sc = gtk_widget_get_style_context(w);
+    GdkRGBA fg;
+    gtk_style_context_get_color(sc, gtk_style_context_get_state(sc), &fg);
+    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+
+    int aw = gtk_widget_get_allocated_width(w);
+    int ah = gtk_widget_get_allocated_height(w);
+    cairo_translate(cr, (aw - 18.0) * 0.5, (ah - 18.0) * 0.5);
+
+    if (k == HS_IC_RECT) {
+        cairo_set_line_width(cr, 1.45);
+        double dash[2] = { 2.4, 2.2 };
+        cairo_set_dash(cr, dash, 2, 0.0);
+        cairo_move_to(cr, 5.5, 2.5);  cairo_line_to(cr, 12.5, 2.5);
+        cairo_move_to(cr, 15.5, 5.5); cairo_line_to(cr, 15.5, 9.8);
+        cairo_move_to(cr, 2.5, 5.5);  cairo_line_to(cr, 2.5, 12.5);
+        cairo_move_to(cr, 5.5, 15.5); cairo_line_to(cr, 9.8, 15.5);
+        cairo_stroke(cr);
+        cairo_set_dash(cr, NULL, 0, 0.0);
+
+        cairo_set_line_width(cr, 1.8);
+        cairo_move_to(cr, 2.5, 5.5);  cairo_line_to(cr, 2.5, 2.5);  cairo_line_to(cr, 5.5, 2.5);
+        cairo_move_to(cr, 12.5, 2.5); cairo_line_to(cr, 15.5, 2.5); cairo_line_to(cr, 15.5, 5.5);
+        cairo_move_to(cr, 2.5, 12.5); cairo_line_to(cr, 2.5, 15.5); cairo_line_to(cr, 5.5, 15.5);
+        cairo_move_to(cr, 14.0, 11.2); cairo_line_to(cr, 14.0, 16.8);
+        cairo_move_to(cr, 11.2, 14.0); cairo_line_to(cr, 16.8, 14.0);
+        cairo_stroke(cr);
+    } else if (k == HS_IC_FREE) {
+        cairo_set_line_width(cr, 1.65);
+        double dash[2] = { 3.0, 2.3 };
+        cairo_set_dash(cr, dash, 2, 0.0);
+        cairo_move_to(cr, 4.2, 6.2);
+        cairo_curve_to(cr, 3.0, 2.5, 9.5, 1.5, 12.8, 3.6);
+        cairo_curve_to(cr, 16.5, 5.8, 15.8, 10.6, 12.2, 12.2);
+        cairo_curve_to(cr, 9.2, 13.5, 7.6, 16.0, 4.2, 14.6);
+        cairo_curve_to(cr, 1.4, 13.4, 1.8, 9.0, 4.2, 6.2);
+        cairo_stroke(cr);
+        cairo_set_dash(cr, NULL, 0, 0.0);
+
+        cairo_set_line_width(cr, 1.75);
+        cairo_move_to(cr, 14.2, 11.5); cairo_line_to(cr, 14.2, 16.5);
+        cairo_move_to(cr, 11.7, 14.0); cairo_line_to(cr, 16.7, 14.0);
+        cairo_stroke(cr);
+    } else if (k == HS_IC_WIN) {
+        cairo_set_line_width(cr, 1.6);
+        rounded_rect(cr, 2.0, 3.0, 14.0, 12.0, 2.5);
+        cairo_stroke(cr);
+        cairo_set_line_width(cr, 1.35);
+        cairo_move_to(cr, 2.4, 6.8); cairo_line_to(cr, 15.6, 6.8);
+        cairo_stroke(cr);
+        cairo_arc(cr, 4.6, 4.9, 0.85, 0, 2.0 * M_PI); cairo_fill(cr);
+        cairo_arc(cr, 7.2, 4.9, 0.85, 0, 2.0 * M_PI); cairo_fill(cr);
+        cairo_arc(cr, 13.2, 4.9, 0.85, 0, 2.0 * M_PI); cairo_fill(cr);
+    } else if (k == HS_IC_FULL) {
+        cairo_set_line_width(cr, 1.8);
+        cairo_move_to(cr, 2.0, 6.2);  cairo_line_to(cr, 2.0, 2.2);  cairo_line_to(cr, 6.0, 2.2);
+        cairo_move_to(cr, 12.0, 2.2); cairo_line_to(cr, 16.0, 2.2); cairo_line_to(cr, 16.0, 6.2);
+        cairo_move_to(cr, 2.0, 11.8); cairo_line_to(cr, 2.0, 15.8); cairo_line_to(cr, 6.0, 15.8);
+        cairo_move_to(cr, 12.0, 15.8); cairo_line_to(cr, 16.0, 15.8); cairo_line_to(cr, 16.0, 11.8);
+        cairo_stroke(cr);
+        cairo_set_line_width(cr, 1.25);
+        cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha * 0.55);
+        rounded_rect(cr, 5.2, 5.4, 7.6, 7.2, 1.2);
+        cairo_stroke(cr);
+    } else if (k == HS_IC_TIME) {
+        cairo_set_line_width(cr, 1.6);
+        cairo_arc(cr, 9.0, 10.2, 5.7, 0, 2.0 * M_PI);
+        cairo_stroke(cr);
+        cairo_move_to(cr, 7.0, 2.2);  cairo_line_to(cr, 11.0, 2.2);
+        cairo_move_to(cr, 9.0, 2.2);  cairo_line_to(cr, 9.0, 4.4);
+        cairo_move_to(cr, 13.4, 5.0); cairo_line_to(cr, 14.8, 3.8);
+        cairo_move_to(cr, 9.0, 10.2); cairo_line_to(cr, 9.0, 7.0);
+        cairo_move_to(cr, 9.0, 10.2); cairo_line_to(cr, 11.4, 11.2);
+        cairo_stroke(cr);
+    } else if (k == HS_IC_SAVE) {
+        cairo_set_line_width(cr, 1.55);
+        cairo_move_to(cr, 3.0, 2.5);
+        cairo_line_to(cr, 12.5, 2.5);
+        cairo_line_to(cr, 15.5, 5.5);
+        cairo_line_to(cr, 15.5, 14.5);
+        cairo_arc(cr, 14.5, 14.5, 1.0, 0, M_PI * 0.5);
+        cairo_line_to(cr, 3.5, 15.5);
+        cairo_arc(cr, 3.5, 14.5, 1.0, M_PI * 0.5, M_PI);
+        cairo_line_to(cr, 2.5, 3.5);
+        cairo_arc(cr, 3.5, 3.5, 1.0, M_PI, M_PI * 1.5);
+        cairo_stroke(cr);
+        cairo_set_line_width(cr, 1.3);
+        cairo_rectangle(cr, 5.5, 2.6, 5.6, 3.6);
+        cairo_rectangle(cr, 5.2, 10.2, 7.6, 5.2);
+        cairo_stroke(cr);
+    } else if (k == HS_IC_CLOSE) {
+        cairo_set_line_width(cr, 2.0);
+        cairo_move_to(cr, 4.5, 4.5);  cairo_line_to(cr, 13.5, 13.5);
+        cairo_move_to(cr, 13.5, 4.5); cairo_line_to(cr, 4.5, 13.5);
+        cairo_stroke(cr);
+    }
+    return FALSE;
+}
+
+static GtkWidget *make_icon_btn(HsIconKind kind, const char *text, GtkWidget **out_lbl) {
+    GtkWidget *btn = gtk_button_new();
+    gtk_widget_set_can_focus(btn, FALSE);
+    GtkWidget *hb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, text ? 7 : 0);
+    gtk_widget_set_halign(hb, GTK_ALIGN_CENTER);
+    GtkWidget *da = gtk_drawing_area_new();
+    gtk_widget_set_size_request(da, 18, 18);
+    gtk_widget_set_valign(da, GTK_ALIGN_CENTER);
+    g_object_set_data(G_OBJECT(da), "hs-ic", GINT_TO_POINTER(kind));
+    g_signal_connect(da, "draw", G_CALLBACK(on_hs_icon_draw), NULL);
+    gtk_box_pack_start(GTK_BOX(hb), da, FALSE, FALSE, 0);
+    if (text) {
+        GtkWidget *lb = gtk_label_new(text);
+        gtk_box_pack_start(GTK_BOX(hb), lb, FALSE, FALSE, 0);
+        if (out_lbl) *out_lbl = lb;
+    }
+    gtk_container_add(GTK_CONTAINER(btn), hb);
+    return btn;
+}
+
+static void hs_ungrab_overlay(SnipApp *app) {
+    if (app->grab_tid > 0) {
+        g_source_remove(app->grab_tid);
+        app->grab_tid = 0;
+    }
+    GdkDisplay *gdpy = gdk_display_get_default();
+    GdkSeat *seat = gdpy ? gdk_display_get_default_seat(gdpy) : NULL;
+    if (seat) gdk_seat_ungrab(seat);
+}
+
+static void hs_raise_overlay_x11(GtkWidget *win) {
+    if (!win) return;
+    GdkWindow *gw = gtk_widget_get_window(win);
+    if (!gw) return;
+    gdk_window_raise(gw);
+    GdkDisplay *gdpy = gdk_window_get_display(gw);
+    if (gdpy && GDK_IS_X11_DISPLAY(gdpy)) {
+        Display *xdpy = gdk_x11_display_get_xdisplay(gdpy);
+        Window xid = gdk_x11_window_get_xid(gw);
+        if (xdpy && xid) {
+            XRaiseWindow(xdpy, xid);
+            XFlush(xdpy);
+        }
+    }
+}
+
+static gboolean on_grab_kbd_retry(gpointer data) {
+    SnipApp *app = (SnipApp *)data;
+    if (!app->ov_win) { app->grab_tid = 0; return G_SOURCE_REMOVE; }
+    hs_raise_overlay_x11(app->ov_win);
+    GdkWindow *gw = gtk_widget_get_window(app->ov_win);
+    GdkDisplay *gdpy = gw ? gdk_window_get_display(gw) : NULL;
+    GdkSeat *seat = gdpy ? gdk_display_get_default_seat(gdpy) : NULL;
+    if (seat && gw) {
+        GdkGrabStatus st = gdk_seat_grab(seat, gw, GDK_SEAT_CAPABILITY_KEYBOARD,
+                                         TRUE, NULL, NULL, NULL, NULL);
+        if (st == GDK_GRAB_SUCCESS) {
+            app->grab_tid = 0;
+            return G_SOURCE_REMOVE;
+        }
+    }
+    app->grab_tries++;
+    if (app->grab_tries >= 15) {
+        app->grab_tid = 0;
+        return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+}
+
 /* ==================== CSS (DARK/LIGHT + ACCENT SYNC) ==================== */
 static void ui_apply_css(SnipApp *app) {
     bool dk = app->sys_dark;
@@ -29,36 +235,44 @@ static void ui_apply_css(SnipApp *app) {
     const char *bdr     = dk ? "#303646" : "#d4dae6";
     const char *accent  = app->accent_hex[0] ? app->accent_hex : HS_DEFAULT_ACCENT;
 
+    double lum = 0.299 * app->acc_r + 0.587 * app->acc_g + 0.114 * app->acc_b;
+    app->accent_is_light = (lum > 0.58);
+    const char *acc_fg = app->accent_is_light ? "#0b111c" : "#ffffff";
+
     gchar *css = g_strdup_printf(
-        ".hs-pill-bar { background-color: rgba(22,25,33,0.94); border: 1px solid rgba(255,255,255,0.16); border-radius: 999px; padding: 5px 8px; }\n"
-        "button.hs-mode-btn { background-color: transparent; background-image: none; color: #e5e7eb; border: none; border-radius: 999px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; min-height: 28px; }\n"
+        ".hs-pill-bar { background-color: rgba(20,23,31,0.94); border: 1px solid rgba(255,255,255,0.16); border-radius: 999px; padding: 5px 8px; }\n"
+        ".hs-pill-sep { background-color: rgba(255,255,255,0.16); min-width: 1px; margin: 5px 3px; }\n"
+        "button.hs-mode-btn { background-color: transparent; background-image: none; color: #e5e7eb; border: none; border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 600; min-height: 28px; }\n"
         "button.hs-mode-btn:hover { background-color: rgba(255,255,255,0.12); color: #ffffff; }\n"
-        "button.hs-mode-active { background-color: %s; color: #ffffff; }\n"
-        "button.hs-mode-active:hover { background-color: %s; color: #ffffff; }\n"
-        "button.hs-close-btn { background-color: rgba(229,57,53,0.18); background-image: none; color: #ff6b72; border: none; border-radius: 999px; min-width: 30px; min-height: 30px; padding: 0; font-size: 14px; font-weight: 800; }\n"
+        "button.hs-mode-active { background-color: %s; color: %s; }\n"
+        "button.hs-mode-active:hover { background-color: %s; color: %s; }\n"
+        "button.hs-close-btn { background-color: rgba(229,57,53,0.20); background-image: none; color: #ff6b72; border: none; border-radius: 999px; min-width: 30px; min-height: 30px; padding: 0; }\n"
         "button.hs-close-btn:hover { background-color: #e53935; color: #ffffff; }\n"
-        "#hs-cd-win { background-color: rgba(20,23,31,0.92); border: 2px solid %s; border-radius: 18px; }\n"
-        ".hs-cd-lbl { color: #ffffff; font-size: 38px; font-weight: 800; padding: 14px 26px; }\n"
-        "#hs-toast { background-color: %s; color: %s; border: 1.5px solid %s; border-radius: 14px; }\n"
+        "#hs-cd-win { background-color: transparent; }\n"
+        ".hs-cd-card { background-color: rgba(20,23,31,0.94); border: 2px solid %s; border-radius: 18px; }\n"
+        ".hs-cd-lbl { color: #ffffff; font-size: 36px; font-weight: 800; padding: 14px 26px; }\n"
+        "#hs-toast { background-color: transparent; }\n"
+        ".hs-toast-card { background-color: %s; color: %s; border: 1.5px solid %s; border-radius: 14px; }\n"
         ".hs-t-title { font-size: 13.5px; font-weight: 700; color: %s; }\n"
         ".hs-t-sub { font-size: 11.5px; color: %s; }\n"
         ".hs-t-badge { background-color: rgba(128,128,128,0.18); color: %s; border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 700; }\n"
         ".hs-thumb-frame { background-color: #0e1015; border: 1px solid %s; border-radius: 9px; padding: 4px; }\n"
         "button.hs-act-btn { background-color: %s; background-image: none; color: %s; border: 1px solid %s; border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 600; min-height: 28px; }\n"
-        "button.hs-act-btn:hover { background-color: %s; color: #ffffff; border-color: %s; }\n"
-        "button.hs-act-primary { background-color: %s; background-image: none; color: #ffffff; border: 1px solid %s; border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 700; min-height: 28px; }\n"
+        "button.hs-act-btn:hover { background-color: %s; color: %s; border-color: %s; }\n"
+        "button.hs-act-primary { background-color: %s; background-image: none; color: %s; border: 1px solid %s; border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 700; min-height: 28px; }\n"
         "button.hs-act-primary:hover { opacity: 0.90; }\n"
         "button.hs-t-x { background-color: transparent; background-image: none; color: %s; border: none; border-radius: 999px; min-width: 26px; min-height: 26px; padding: 0; font-weight: 700; }\n"
         "button.hs-t-x:hover { background-color: rgba(229,57,53,0.22); color: #ff5c63; }\n"
         "progressbar.hs-prog trough { background-color: rgba(128,128,128,0.16); min-height: 3px; border-radius: 99px; border: none; }\n"
         "progressbar.hs-prog progress { background-color: %s; min-height: 3px; border-radius: 99px; border: none; }\n"
         "button:focus { outline: none; }\n",
-        accent, accent, accent,
+        accent, acc_fg, accent, acc_fg,
+        accent,
         card, fg, bdr,
         fg, sub, sub,
         bdr,
-        card_hv, fg, bdr, accent, accent,
-        accent, accent,
+        card_hv, fg, bdr, accent, acc_fg, accent,
+        accent, acc_fg, accent,
         sub,
         accent
     );
@@ -80,6 +294,7 @@ static void finish_with_pixbuf(SnipApp *app, GdkPixbuf *pb) {
     app->is_saved = false;
     app->saved_path[0] = '\0';
 
+    hs_ungrab_overlay(app);
     if (app->ov_win) {
         gtk_widget_hide(app->ov_win);
         gtk_widget_destroy(app->ov_win);
@@ -206,8 +421,10 @@ static void draw_magnifier_loupe(cairo_t *cr, const SnipApp *app, double px, dou
     cairo_restore(cr);
 
     int ix = (int)px, iy = (int)py;
-    if (ix < 0) ix = 0; if (ix >= app->scr_w) ix = app->scr_w - 1;
-    if (iy < 0) iy = 0; if (iy >= app->scr_h) iy = app->scr_h - 1;
+    if (ix < 0) ix = 0;
+    if (ix >= app->scr_w) ix = app->scr_w - 1;
+    if (iy < 0) iy = 0;
+    if (iy >= app->scr_h) iy = app->scr_h - 1;
     int nch = gdk_pixbuf_get_n_channels(app->screen_pb);
     int rs  = gdk_pixbuf_get_rowstride(app->screen_pb);
     guchar *p = gdk_pixbuf_get_pixels(app->screen_pb) + iy * rs + ix * nch;
@@ -318,7 +535,7 @@ static gboolean on_ov_draw(GtkWidget *w, cairo_t *cr, gpointer data) {
 static gboolean on_ov_press(GtkWidget *w, GdkEventButton *ev, gpointer data) {
     (void)w;
     SnipApp *app = (SnipApp *)data;
-    if (ev->button == 3) { gtk_main_quit(); return TRUE; }
+    if (ev->button == 3) { hs_ungrab_overlay(app); gtk_main_quit(); return TRUE; }
     if (ev->button != 1) return FALSE;
 
     if (app->mode == SNIP_FULL) {
@@ -416,6 +633,7 @@ static void sync_mode_buttons(SnipApp *app) {
         GtkStyleContext *sc = gtk_widget_get_style_context(app->mode_btns[i]);
         if (i == (int)app->mode) gtk_style_context_add_class(sc, "hs-mode-active");
         else                     gtk_style_context_remove_class(sc, "hs-mode-active");
+        gtk_widget_queue_draw(app->mode_btns[i]);
     }
 }
 
@@ -442,10 +660,10 @@ static void on_delay_btn_clicked(GtkButton *b, gpointer data) {
     int next = (app->delay_sec == 0) ? 3 : ((app->delay_sec == 3) ? 5 : 0);
     app->delay_sec = next;
     if (next > 0) {
-        if (app->ov_win) { gtk_widget_hide(app->ov_win); gtk_widget_destroy(app->ov_win); app->ov_win = NULL; }
+        hs_ungrab_overlay(app); if (app->ov_win) { gtk_widget_hide(app->ov_win); gtk_widget_destroy(app->ov_win); app->ov_win = NULL; }
         start_delay_countdown(app, next);
-    } else if (app->btn_delay) {
-        gtk_button_set_label(GTK_BUTTON(app->btn_delay), "⏱ 0s");
+    } else if (app->lbl_delay) {
+        gtk_label_set_text(GTK_LABEL(app->lbl_delay), "0s");
     }
 }
 
@@ -454,18 +672,18 @@ static void on_autosave_toggled(GtkButton *b, gpointer data) {
     SnipApp *app = (SnipApp *)data;
     app->auto_save = !app->auto_save;
     hs_save_config(app);
-    gtk_button_set_label(GTK_BUTTON(app->btn_autosave), app->auto_save ? "Auto-Save: On" : "Auto-Save: Off");
+    if (app->lbl_autosave) gtk_label_set_text(GTK_LABEL(app->lbl_autosave), app->auto_save ? "Auto-Save: On" : "Auto-Save: Off");
     GtkStyleContext *sc = gtk_widget_get_style_context(app->btn_autosave);
     if (app->auto_save) gtk_style_context_add_class(sc, "hs-mode-active");
     else                gtk_style_context_remove_class(sc, "hs-mode-active");
 }
 
-static void on_ov_cancel_btn(GtkButton *b, gpointer data) { (void)b; (void)data; gtk_main_quit(); }
+static void on_ov_cancel_btn(GtkButton *b, gpointer data) { (void)b; hs_ungrab_overlay((SnipApp *)data); gtk_main_quit(); }
 
 static gboolean on_ov_key(GtkWidget *w, GdkEventKey *ev, gpointer data) {
     (void)w;
     SnipApp *app = (SnipApp *)data;
-    if (ev->keyval == GDK_KEY_Escape) { gtk_main_quit(); return TRUE; }
+    if (ev->keyval == GDK_KEY_Escape) { hs_ungrab_overlay(app); gtk_main_quit(); return TRUE; }
     if (ev->keyval == GDK_KEY_1) { set_snip_mode(app, SNIP_RECT); return TRUE; }
     if (ev->keyval == GDK_KEY_2) { set_snip_mode(app, SNIP_FREE); return TRUE; }
     if (ev->keyval == GDK_KEY_3) { set_snip_mode(app, SNIP_WIN);  return TRUE; }
@@ -503,14 +721,18 @@ static gboolean on_cd_tick(gpointer data) {
 static void start_delay_countdown(SnipApp *app, int secs) {
     app->cd_remain = secs;
     app->cd_win = gtk_window_new(GTK_WINDOW_POPUP);
+    hs_set_rgba_visual(app->cd_win);
     gtk_widget_set_name(app->cd_win, "hs-cd-win");
     gtk_window_set_keep_above(GTK_WINDOW(app->cd_win), TRUE);
 
+    GtkWidget *cd_card = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(cd_card), "hs-cd-card");
     char b[32];
     snprintf(b, sizeof(b), "Snip in %d...", secs);
     app->cd_lbl = gtk_label_new(b);
     gtk_style_context_add_class(gtk_widget_get_style_context(app->cd_lbl), "hs-cd-lbl");
-    gtk_container_add(GTK_CONTAINER(app->cd_win), app->cd_lbl);
+    gtk_box_pack_start(GTK_BOX(cd_card), app->cd_lbl, TRUE, TRUE, 0);
+    gtk_container_add(GTK_CONTAINER(app->cd_win), cd_card);
     gtk_widget_show_all(app->cd_win);
 
     int cw = 220, ch = 80;
@@ -523,14 +745,15 @@ static void start_delay_countdown(SnipApp *app, int secs) {
 static void ui_show_overlay(SnipApp *app) {
     if (!app->screen_pb) { gtk_main_quit(); return; }
 
-    app->ov_win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    /* GTK_WINDOW_POPUP = X11 Override-Redirect -> ALWAYS stacks ABOVE Taskbar & Start Menu! */
+    app->ov_win = gtk_window_new(GTK_WINDOW_POPUP);
     gtk_window_set_decorated(GTK_WINDOW(app->ov_win), FALSE);
     gtk_window_set_skip_taskbar_hint(GTK_WINDOW(app->ov_win), TRUE);
     gtk_window_set_skip_pager_hint(GTK_WINDOW(app->ov_win), TRUE);
     gtk_window_set_keep_above(GTK_WINDOW(app->ov_win), TRUE);
     gtk_window_set_default_size(GTK_WINDOW(app->ov_win), app->scr_w, app->scr_h);
+    gtk_widget_set_size_request(app->ov_win, app->scr_w, app->scr_h);
     gtk_window_move(GTK_WINDOW(app->ov_win), 0, 0);
-    gtk_window_fullscreen(GTK_WINDOW(app->ov_win));
     g_signal_connect(app->ov_win, "key-press-event", G_CALLBACK(on_ov_key), app);
 
     GtkWidget *ov = gtk_overlay_new();
@@ -550,11 +773,11 @@ static void ui_show_overlay(SnipApp *app) {
     gtk_widget_set_margin_top(app->bar_box, 16);
     gtk_style_context_add_class(gtk_widget_get_style_context(app->bar_box), "hs-pill-bar");
 
-    const char *mlbls[4] = { "▭ Rect", "✎ Freeform", "❏ Window", "⛶ Fullscreen" };
-    const char *mtips[4] = { "Rectangular Snip (1)", "Freeform Lasso Snip (2)", "Window Snip (3)", "Capture Fullscreen Now (4)" };
+    const char *mlbls[4]     = { "Rect", "Freeform", "Window", "Fullscreen" };
+    const HsIconKind mics[4] = { HS_IC_RECT, HS_IC_FREE, HS_IC_WIN, HS_IC_FULL };
+    const char *mtips[4]     = { "Rectangular Snip (1)", "Freeform Lasso Snip (2)", "Window Snip (3)", "Capture Fullscreen Now (4)" };
     for (int i = 0; i < 4; i++) {
-        app->mode_btns[i] = gtk_button_new_with_label(mlbls[i]);
-        gtk_widget_set_can_focus(app->mode_btns[i], FALSE);
+        app->mode_btns[i] = make_icon_btn(mics[i], mlbls[i], NULL);
         gtk_widget_set_tooltip_text(app->mode_btns[i], mtips[i]);
         gtk_style_context_add_class(gtk_widget_get_style_context(app->mode_btns[i]), "hs-mode-btn");
         g_object_set_data(G_OBJECT(app->mode_btns[i]), "snip-mode", GINT_TO_POINTER(i));
@@ -562,27 +785,30 @@ static void ui_show_overlay(SnipApp *app) {
         gtk_box_pack_start(GTK_BOX(app->bar_box), app->mode_btns[i], FALSE, FALSE, 0);
     }
 
-    gtk_box_pack_start(GTK_BOX(app->bar_box), gtk_separator_new(GTK_ORIENTATION_VERTICAL), FALSE, FALSE, 4);
+    GtkWidget *sep1 = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sep1), "hs-pill-sep");
+    gtk_box_pack_start(GTK_BOX(app->bar_box), sep1, FALSE, FALSE, 2);
 
-    char dlbl[24];
-    snprintf(dlbl, sizeof(dlbl), "⏱ %ds", app->delay_sec);
-    app->btn_delay = gtk_button_new_with_label(dlbl);
-    gtk_widget_set_can_focus(app->btn_delay, FALSE);
+    char dlbl[16];
+    snprintf(dlbl, sizeof(dlbl), "%ds", app->delay_sec);
+    app->btn_delay = make_icon_btn(HS_IC_TIME, dlbl, &app->lbl_delay);
     gtk_widget_set_tooltip_text(app->btn_delay, "Delay capture (cycles 0s / 3s / 5s)");
     gtk_style_context_add_class(gtk_widget_get_style_context(app->btn_delay), "hs-mode-btn");
     g_signal_connect(app->btn_delay, "clicked", G_CALLBACK(on_delay_btn_clicked), app);
     gtk_box_pack_start(GTK_BOX(app->bar_box), app->btn_delay, FALSE, FALSE, 0);
 
-    app->btn_autosave = gtk_button_new_with_label(app->auto_save ? "Auto-Save: On" : "Auto-Save: Off");
-    gtk_widget_set_can_focus(app->btn_autosave, FALSE);
+    app->btn_autosave = make_icon_btn(HS_IC_SAVE, app->auto_save ? "Auto-Save: On" : "Auto-Save: Off", &app->lbl_autosave);
     gtk_widget_set_tooltip_text(app->btn_autosave, "Automatically save every snip to ~/Pictures/Screenshots");
     gtk_style_context_add_class(gtk_widget_get_style_context(app->btn_autosave), "hs-mode-btn");
     if (app->auto_save) gtk_style_context_add_class(gtk_widget_get_style_context(app->btn_autosave), "hs-mode-active");
     g_signal_connect(app->btn_autosave, "clicked", G_CALLBACK(on_autosave_toggled), app);
     gtk_box_pack_start(GTK_BOX(app->bar_box), app->btn_autosave, FALSE, FALSE, 0);
 
-    GtkWidget *b_x = gtk_button_new_with_label("✕");
-    gtk_widget_set_can_focus(b_x, FALSE);
+    GtkWidget *sep2 = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sep2), "hs-pill-sep");
+    gtk_box_pack_start(GTK_BOX(app->bar_box), sep2, FALSE, FALSE, 2);
+
+    GtkWidget *b_x = make_icon_btn(HS_IC_CLOSE, NULL, NULL);
     gtk_widget_set_tooltip_text(b_x, "Cancel (Esc)");
     gtk_style_context_add_class(gtk_widget_get_style_context(b_x), "hs-close-btn");
     g_signal_connect(b_x, "clicked", G_CALLBACK(on_ov_cancel_btn), app);
@@ -598,7 +824,15 @@ static void ui_show_overlay(SnipApp *app) {
         GdkCursor *cur = gdk_cursor_new_for_display(gdk_window_get_display(gw), GDK_CROSSHAIR);
         if (cur) { gdk_window_set_cursor(gw, cur); g_object_unref(cur); }
     }
-    gtk_window_present(GTK_WINDOW(app->ov_win));
+    gtk_window_move(GTK_WINDOW(app->ov_win), 0, 0);
+    gtk_window_resize(GTK_WINDOW(app->ov_win), app->scr_w, app->scr_h);
+    hs_raise_overlay_x11(app->ov_win);
+    app->grab_tries = 0;
+    if (app->grab_tid > 0) g_source_remove(app->grab_tid);
+    on_grab_kbd_retry(app);
+    if (app->grab_tid == 0 && app->grab_tries > 0) {
+        app->grab_tid = g_timeout_add(40, on_grab_kbd_retry, app);
+    }
 }
 
 /* ==================== BOTTOM-RIGHT PREVIEW TOAST NOTIFICATION ==================== */
@@ -721,6 +955,7 @@ static void ui_show_toast(SnipApp *app) {
     int rh = gdk_pixbuf_get_height(app->result_pb);
 
     app->toast_win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    hs_set_rgba_visual(app->toast_win);
     gtk_widget_set_name(app->toast_win, "hs-toast");
     gtk_window_set_decorated(GTK_WINDOW(app->toast_win), FALSE);
     gtk_window_set_skip_taskbar_hint(GTK_WINDOW(app->toast_win), TRUE);
@@ -736,7 +971,8 @@ static void ui_show_toast(SnipApp *app) {
 
     GtkWidget *vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(vb), 12);
-    gtk_widget_set_size_request(vb, 344, -1);
+    gtk_widget_set_size_request(vb, 348, -1);
+    gtk_style_context_add_class(gtk_widget_get_style_context(vb), "hs-toast-card");
 
     GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *lt = gtk_label_new(app->is_saved ? "Snip saved & copied" : "Snip copied to clipboard");
@@ -760,7 +996,8 @@ static void ui_show_toast(SnipApp *app) {
     double sc = dmin(312.0 / (double)rw, 146.0 / (double)rh);
     if (sc > 1.0) sc = 1.0;
     int tw = (int)(rw * sc), th = (int)(rh * sc);
-    if (tw < 24) tw = 24; if (th < 24) th = 24;
+    if (tw < 24) tw = 24;
+    if (th < 24) th = 24;
     GdkPixbuf *thumb = gdk_pixbuf_scale_simple(app->result_pb, tw, th, GDK_INTERP_BILINEAR);
     GtkWidget *img = gtk_image_new_from_pixbuf(thumb);
     if (thumb) g_object_unref(thumb);

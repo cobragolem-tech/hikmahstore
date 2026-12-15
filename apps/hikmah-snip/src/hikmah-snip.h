@@ -21,7 +21,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 
-#define HS_VER            "1.0.0"
+#define HS_VER            "1.0.1"
 #define HS_DEFAULT_ACCENT "#0078d7"
 #define HS_MAX_WINS       128
 #define HS_MAX_FREE_PTS   4096
@@ -47,6 +47,8 @@ typedef struct {
     GtkWidget *mode_btns[4];
     GtkWidget *btn_delay;
     GtkWidget *btn_autosave;
+    GtkWidget *lbl_delay;
+    GtkWidget *lbl_autosave;
 
     /* Countdown overlay widgets */
     GtkWidget *cd_win;
@@ -60,6 +62,8 @@ typedef struct {
     GtkWidget *toast_btn_ocr;
     GtkWidget *toast_prog;
     guint toast_tid;
+    guint grab_tid;
+    int grab_tries;
     int toast_ticks;
     int toast_max_ticks;
     bool toast_hover;
@@ -73,6 +77,7 @@ typedef struct {
     bool sys_dark;
     char accent_hex[16];
     double acc_r, acc_g, acc_b;
+    bool accent_is_light;
 
     /* Capture State */
     GdkPixbuf *screen_pb;
