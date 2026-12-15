@@ -1,6 +1,6 @@
 #include "hikmah-monitor.h"
 
-#define SIDEBAR_W 228
+#define SIDEBAR_W 208
 
 /* Process TreeView columns */
 enum {
@@ -480,7 +480,10 @@ static void ui_refresh_processes(MonApp *app) {
 
     if (shown > 1) qsort(arr, (size_t)shown, sizeof(SortItem), cmp_proc_items);
 
-    GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(app->proc_tree));
+    GtkWidget *sc_p = gtk_widget_get_parent(app->proc_tree);
+    GtkAdjustment *vadj = GTK_IS_SCROLLED_WINDOW(sc_p) ? gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sc_p)) : NULL;
+    double saved_y = vadj ? gtk_adjustment_get_value(vadj) : 0.0;
+    gtk_tree_view_set_model(GTK_TREE_VIEW(app->proc_tree), NULL);
     gtk_list_store_clear(app->proc_store);
 
     GtkTreeIter sel_iter;
@@ -516,7 +519,9 @@ static void ui_refresh_processes(MonApp *app) {
         if (p->pid == keep_pid) { sel_iter = it; found_sel = true; }
     }
 
-    if (found_sel) gtk_tree_selection_select_iter(sel, &sel_iter);
+    gtk_tree_view_set_model(GTK_TREE_VIEW(app->proc_tree), GTK_TREE_MODEL(app->proc_store));
+    if (found_sel) gtk_tree_selection_select_iter(gtk_tree_view_get_selection(GTK_TREE_VIEW(app->proc_tree)), &sel_iter);
+    if (vadj) gtk_adjustment_set_value(vadj, saved_y);
     ui_sync_end_task_btn(app);
 }
 
@@ -990,7 +995,10 @@ static gboolean on_live_tick(gpointer data) {
     if (app->paused) return G_SOURCE_CONTINUE;
 
     hm_sample_perf(app);
-    hm_sample_procs(app);
+    app->tick_counter++;
+    if (app->active_nav == NAV_PROCESSES || app->active_nav == NAV_DETAILS || (app->tick_counter % 3 == 1)) {
+        hm_sample_procs(app);
+    }
 
     if (app->active_nav == NAV_PROCESSES)    ui_refresh_processes(app);
     else if (app->active_nav == NAV_PERF)    hm_perf_refresh_ui(app);
@@ -1152,9 +1160,9 @@ static void on_revealer_done(GObject *obj, GParamSpec *ps, gpointer data) {
 
 static void update_responsive(MonApp *app, int w) {
     if (w <= 0) return;
-    bool wide = (w >= 760);
+    bool wide = (w >= 920);
     int cw = wide ? (w - SIDEBAR_W) : w;
-    bool narrow_h = (cw < 540);
+    bool narrow_h = (cw < 580);
 
     bool ch_w = (wide != app->is_wide);
     bool ch_h = (narrow_h != app->is_narrow_hdr);
@@ -1177,28 +1185,32 @@ static void update_responsive(MonApp *app, int w) {
         if (narrow_h || app->active_nav == NAV_PERF) gtk_widget_hide(app->search_entry);
         else                                         gtk_widget_show(app->search_entry);
     }
-}
-
-static gboolean on_win_configure(GtkWidget *w, GdkEventConfigure *ev, gpointer d) {
-    (void)w;
-    if (ev && ev->width > 0) update_responsive((MonApp *)d, ev->width);
-    return FALSE;
+    hm_perf_update_layout(app, cw);
 }
 
 static gboolean on_deferred_resp(gpointer data) {
     MonApp *app = (MonApp *)data;
     app->resp_tid = 0;
+    if (!app->win) return G_SOURCE_REMOVE;
     int ww = 0, wh = 0;
     gtk_window_get_size(GTK_WINDOW(app->win), &ww, &wh);
     if (ww > 0) update_responsive(app, ww);
     return G_SOURCE_REMOVE;
 }
 
+static gboolean on_win_configure(GtkWidget *w, GdkEventConfigure *ev, gpointer d) {
+    (void)w; (void)ev;
+    MonApp *app = (MonApp *)d;
+    if (app->resp_tid > 0) g_source_remove(app->resp_tid);
+    app->resp_tid = g_timeout_add(35, on_deferred_resp, app);
+    return FALSE;
+}
+
 static gboolean on_win_state(GtkWidget *w, GdkEventWindowState *ev, gpointer d) {
     (void)w; (void)ev;
     MonApp *app = (MonApp *)d;
     if (app->resp_tid > 0) g_source_remove(app->resp_tid);
-    app->resp_tid = g_timeout_add(40, on_deferred_resp, app);
+    app->resp_tid = g_timeout_add(50, on_deferred_resp, app);
     return FALSE;
 }
 
@@ -1290,11 +1302,31 @@ int main(int argc, char **argv) {
     app.win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(app.win, "hm-win");
     gtk_window_set_title(GTK_WINDOW(app.win), "Task Manager");
-    gtk_window_set_default_size(GTK_WINDOW(app.win), 1020, 650);
-    gtk_widget_set_size_request(app.win, 360, 420);
+    int mon_w = 1366, mon_h = 768;
+    GdkDisplay *gdpy = gdk_display_get_default();
+    GdkMonitor *mon  = gdpy ? gdk_display_get_primary_monitor(gdpy) : NULL;
+    if (!mon && gdpy) mon = gdk_display_get_monitor(gdpy, 0);
+    if (mon) {
+        GdkRectangle mg;
+        gdk_monitor_get_geometry(mon, &mg);
+        if (mg.width > 320 && mg.height > 320) { mon_w = mg.width; mon_h = mg.height; }
+    }
+    int min_w = (mon_w - 40 < 720) ? (mon_w - 40) : 720;
+    int min_h = (mon_h - 76 < 690) ? (mon_h - 76) : 690;
+    if (min_w < 480) min_w = 480;
+    if (min_h < 460) min_h = 460;
+    app.min_win_w = min_w;
+    app.min_win_h = min_h;
+
+    int def_w = (mon_w - 80 < 1040) ? (mon_w - 80) : 1040;
+    int def_h = (mon_h - 90 < 710)  ? (mon_h - 90) : 710;
+    if (def_w < min_w) def_w = min_w;
+    if (def_h < min_h) def_h = min_h;
+
+    gtk_window_set_resizable(GTK_WINDOW(app.win), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(app.win), def_w, def_h);
+    gtk_widget_set_size_request(app.win, min_w, min_h);
     gtk_window_set_icon_name(GTK_WINDOW(app.win), "hikmah-monitor");
-    GdkGeometry gh = { .min_width = 360, .min_height = 420 };
-    gtk_window_set_geometry_hints(GTK_WINDOW(app.win), NULL, &gh, GDK_HINT_MIN_SIZE);
     g_signal_connect(app.win, "destroy",            G_CALLBACK(gtk_main_quit),    NULL);
     g_signal_connect(app.win, "configure-event",    G_CALLBACK(on_win_configure), &app);
     g_signal_connect(app.win, "window-state-event", G_CALLBACK(on_win_state),     &app);
@@ -1335,7 +1367,7 @@ int main(int argc, char **argv) {
 
     app.search_entry = gtk_search_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app.search_entry), "Search name, PID...");
-    gtk_entry_set_width_chars(GTK_ENTRY(app.search_entry), 14);
+    gtk_entry_set_width_chars(GTK_ENTRY(app.search_entry), 11);
     gtk_widget_set_valign(app.search_entry, GTK_ALIGN_CENTER);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.search_entry), "hm-search");
     g_signal_connect(app.search_entry, "search-changed",  G_CALLBACK(on_search_changed), &app);
@@ -1368,12 +1400,7 @@ int main(int argc, char **argv) {
     gtk_box_pack_end(GTK_BOX(hdr), app.btn_run_task, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(hdr), app.search_entry, FALSE, FALSE, 2);
 
-    GtkWidget *hdr_sc = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(hdr_sc), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
-    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(hdr_sc), FALSE);
-    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(hdr_sc), TRUE);
-    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(hdr_sc), 120);
-    gtk_container_add(GTK_CONTAINER(hdr_sc), hdr);
+    GtkWidget *hdr_sc = hdr;
 
     app.page_stack = gtk_stack_new();
     gtk_stack_set_homogeneous(GTK_STACK(app.page_stack), FALSE);
@@ -1459,7 +1486,7 @@ int main(int argc, char **argv) {
     gtk_widget_show_all(app.win);
     while (gtk_events_pending()) gtk_main_iteration_do(FALSE);
 
-    update_responsive(&app, 1020);
+    update_responsive(&app, def_w);
     if (argc > 1 && strcasecmp(argv[1], "perf") == 0) ui_switch_tab(&app, NAV_PERF);
     else                                              ui_switch_tab(&app, NAV_PROCESSES);
 

@@ -28,7 +28,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 
-#define HM_VER            "1.0.0"
+#define HM_VER            "1.0.1"
 #define HM_DEFAULT_ACCENT "#0078d7"
 #define HM_MAX_PROCS      1024
 #define HM_MAX_CORES      64
@@ -150,6 +150,8 @@ typedef struct {
     double gpu_vram_used_mb;
     double gpu_vram_tot_mb;
     double gpu_temp_c;
+    double gpu_mhz;
+    double gpu_max_mhz;
     double hist_gpu[HM_HIST_LEN];
 
     double last_sample_time;
@@ -220,6 +222,8 @@ typedef struct {
     GtkWidget *perf_stats_grid;
     PerfKind perf_sel;
     bool cpu_logical_view;
+    int perf_stats_cols;
+    GtkWidget *perf_left_sc;
 
     /* Tab 2: Startup Apps */
     GtkListStore *startup_store;
@@ -245,6 +249,9 @@ typedef struct {
     int update_ms;
     guint tick_tid;
     guint resp_tid;
+    int tick_counter;
+    int min_win_w;
+    int min_win_h;
 
     char home_dir[512];
     char sys_conf[640];
@@ -285,5 +292,6 @@ void hm_fmt_speed_kbps(double kbps, char *out, size_t n);
 
 GtkWidget *hm_perf_build_ui(MonApp *app);
 void hm_perf_refresh_ui(MonApp *app);
+void hm_perf_update_layout(MonApp *app, int content_w);
 
 #endif

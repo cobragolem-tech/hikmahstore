@@ -255,6 +255,40 @@ static gboolean on_mem_bar_draw(GtkWidget *w, cairo_t *cr, gpointer data) {
 }
 
 /* ==================== STATS GRID POPULATOR ==================== */
+void hm_perf_update_layout(MonApp *app, int content_w) {
+    if (!app->perf_root) return;
+    int want_cols = (content_w < 740) ? 2 : 4;
+    if (app->perf_left_sc) {
+        gtk_widget_set_size_request(app->perf_left_sc, (content_w < 740) ? 168 : 192, -1);
+    }
+    if (want_cols != app->perf_stats_cols) {
+        app->perf_stats_cols = want_cols;
+        if (app->active_nav == NAV_PERF) hm_perf_refresh_ui(app);
+    }
+}
+
+static void add_stat_cell_idx(MonApp *app, int idx, const char *key, const char *val) {
+    int cols = (app->perf_stats_cols == 2) ? 2 : 4;
+    int col = idx % cols;
+    int row = idx / cols;
+    GtkWidget *vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_set_hexpand(vb, TRUE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(vb), "hm-stat-box");
+
+    GtkWidget *lk = gtk_label_new(key);
+    gtk_label_set_xalign(GTK_LABEL(lk), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(lk), "hm-sub");
+
+    GtkWidget *lv = gtk_label_new(val);
+    gtk_label_set_xalign(GTK_LABEL(lv), 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(lv), PANGO_ELLIPSIZE_END);
+    gtk_style_context_add_class(gtk_widget_get_style_context(lv), "hm-stat-val");
+
+    gtk_box_pack_start(GTK_BOX(vb), lk, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(vb), lv, FALSE, FALSE, 0);
+    gtk_grid_attach(GTK_GRID(app->perf_stats_grid), vb, col, row, 1, 1);
+}
+
 static void add_stat_cell(GtkWidget *grid, int col, int row, const char *key, const char *val) {
     GtkWidget *vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     gtk_widget_set_hexpand(vb, TRUE);
@@ -285,7 +319,7 @@ static void on_toggle_logical_cores(GtkButton *b, gpointer data) {
     MonApp *app = (MonApp *)data;
     app->cpu_logical_view = !app->cpu_logical_view;
     gtk_button_set_label(GTK_BUTTON(app->perf_btn_cores),
-        app->cpu_logical_view ? "Overall Utilization" : "Logical Processors");
+        app->cpu_logical_view ? "Overall Graph" : "Per-Core Graph");
     if (app->perf_big_canvas) gtk_widget_queue_draw(app->perf_big_canvas);
 }
 
@@ -310,7 +344,8 @@ void hm_perf_refresh_ui(MonApp *app) {
     gtk_label_set_text(GTK_LABEL(app->perf_card_sub[PERF_NET]), buf);
 
     if (pf->has_gpu) {
-        snprintf(buf, sizeof(buf), "%.0f%%", pf->gpu_pct);
+        if (pf->gpu_mhz > 1.0) snprintf(buf, sizeof(buf), "%.0f%%  %.0f MHz", pf->gpu_pct, pf->gpu_mhz);
+        else                   snprintf(buf, sizeof(buf), "%.0f%%", pf->gpu_pct);
         gtk_label_set_text(GTK_LABEL(app->perf_card_sub[PERF_GPU]), buf);
         gtk_widget_show(app->perf_cards[PERF_GPU]);
     } else {
@@ -364,6 +399,7 @@ void hm_perf_refresh_ui(MonApp *app) {
     for (GList *l = ch; l != NULL; l = l->next) gtk_widget_destroy(GTK_WIDGET(l->data));
     g_list_free(ch);
 
+    (void)add_stat_cell;
     char v1[64], v2[64], v3[64], v4[64], v5[64], v6[64], v7[64], v8[64];
     if (app->perf_sel == PERF_CPU) {
         snprintf(v1, sizeof(v1), "%.1f%%", pf->cpu_pct);
@@ -371,37 +407,37 @@ void hm_perf_refresh_ui(MonApp *app) {
         snprintf(v3, sizeof(v3), "%d", pf->total_procs);
         snprintf(v4, sizeof(v4), "%d", pf->total_threads);
         hm_fmt_uptime(pf->uptime_sec, v5, sizeof(v5));
-        snprintf(v6, sizeof(v6), "%d Cores / %d Logical", pf->phys_cores, pf->logical_cores);
+        snprintf(v6, sizeof(v6), "%dC / %dT", pf->phys_cores, pf->logical_cores);
         snprintf(v7, sizeof(v7), "%s", pf->cpu_cache);
-        if (pf->cpu_temp_c > 1.0) snprintf(v8, sizeof(v8), "%.0f °C  (Virt: %s)", pf->cpu_temp_c, pf->cpu_virt);
-        else                      snprintf(v8, sizeof(v8), "Virt: %s", pf->cpu_virt);
+        if (pf->cpu_temp_c > 1.0) snprintf(v8, sizeof(v8), "%.0f °C · VT %s", pf->cpu_temp_c, strcmp(pf->cpu_virt, "Enabled") == 0 ? "On" : "Off");
+        else                      snprintf(v8, sizeof(v8), "VT %s", pf->cpu_virt);
 
-        add_stat_cell(app->perf_stats_grid, 0, 0, "Utilization",  v1);
-        add_stat_cell(app->perf_stats_grid, 1, 0, "Speed",        v2);
-        add_stat_cell(app->perf_stats_grid, 2, 0, "Processes",    v3);
-        add_stat_cell(app->perf_stats_grid, 3, 0, "Threads",      v4);
-        add_stat_cell(app->perf_stats_grid, 0, 1, "Up Time",      v5);
-        add_stat_cell(app->perf_stats_grid, 1, 1, "Processors",   v6);
-        add_stat_cell(app->perf_stats_grid, 2, 1, "L2/L3 Cache",  v7);
-        add_stat_cell(app->perf_stats_grid, 3, 1, "Thermal / VT", v8);
+        add_stat_cell_idx(app, 0, "Utilization",  v1);
+        add_stat_cell_idx(app, 1, "Speed",        v2);
+        add_stat_cell_idx(app, 2, "Processes",    v3);
+        add_stat_cell_idx(app, 3, "Threads",      v4);
+        add_stat_cell_idx(app, 4, "Up Time",      v5);
+        add_stat_cell_idx(app, 5, "Cores",        v6);
+        add_stat_cell_idx(app, 6, "Cache",        v7);
+        add_stat_cell_idx(app, 7, "Thermal / VT", v8);
     } else if (app->perf_sel == PERF_MEM) {
         snprintf(v1, sizeof(v1), "%.2f GB", pf->mem_used_gb);
         snprintf(v2, sizeof(v2), "%.2f GB", pf->mem_avail_gb);
         snprintf(v3, sizeof(v3), "%.2f GB", pf->mem_cached_gb);
         snprintf(v4, sizeof(v4), "%.2f GB", pf->mem_buffers_gb);
-        snprintf(v5, sizeof(v5), "%.2f / %.2f GB", pf->swap_used_gb, pf->swap_total_gb);
+        snprintf(v5, sizeof(v5), "%.1f / %.1f GB", pf->swap_used_gb, pf->swap_total_gb);
         snprintf(v6, sizeof(v6), "%.1f GB", pf->mem_total_gb);
         snprintf(v7, sizeof(v7), "%.1f%%", pf->mem_pct);
         snprintf(v8, sizeof(v8), "%.2f GB", pf->mem_used_gb + pf->swap_used_gb);
 
-        add_stat_cell(app->perf_stats_grid, 0, 0, "In Use",         v1);
-        add_stat_cell(app->perf_stats_grid, 1, 0, "Available",      v2);
-        add_stat_cell(app->perf_stats_grid, 2, 0, "Cached",         v3);
-        add_stat_cell(app->perf_stats_grid, 3, 0, "Buffers",        v4);
-        add_stat_cell(app->perf_stats_grid, 0, 1, "Swap Used",      v5);
-        add_stat_cell(app->perf_stats_grid, 1, 1, "Total Physical", v6);
-        add_stat_cell(app->perf_stats_grid, 2, 1, "Memory Load",    v7);
-        add_stat_cell(app->perf_stats_grid, 3, 1, "Committed",      v8);
+        add_stat_cell_idx(app, 0, "In Use",         v1);
+        add_stat_cell_idx(app, 1, "Available",      v2);
+        add_stat_cell_idx(app, 2, "Cached",         v3);
+        add_stat_cell_idx(app, 3, "Buffers",        v4);
+        add_stat_cell_idx(app, 4, "Swap Used",      v5);
+        add_stat_cell_idx(app, 5, "Total RAM",      v6);
+        add_stat_cell_idx(app, 6, "Memory Load",    v7);
+        add_stat_cell_idx(app, 7, "Committed",      v8);
     } else if (app->perf_sel == PERF_DISK) {
         snprintf(v1, sizeof(v1), "%.0f%%", pf->disk_active_pct);
         snprintf(v2, sizeof(v2), "%.2f MB/s", pf->disk_read_mbs);
@@ -412,35 +448,40 @@ void hm_perf_refresh_ui(MonApp *app) {
         snprintf(v7, sizeof(v7), "%.1f GB", pf->disk_free_gb);
         snprintf(v8, sizeof(v8), "/dev/%s", pf->disk_dev);
 
-        add_stat_cell(app->perf_stats_grid, 0, 0, "Active Time", v1);
-        add_stat_cell(app->perf_stats_grid, 1, 0, "Read Speed",  v2);
-        add_stat_cell(app->perf_stats_grid, 2, 0, "Write Speed", v3);
-        add_stat_cell(app->perf_stats_grid, 3, 0, "Drive Type",  v4);
-        add_stat_cell(app->perf_stats_grid, 0, 1, "Capacity",    v5);
-        add_stat_cell(app->perf_stats_grid, 1, 1, "Root Used",   v6);
-        add_stat_cell(app->perf_stats_grid, 2, 1, "Root Free",   v7);
-        add_stat_cell(app->perf_stats_grid, 3, 1, "Device",      v8);
+        add_stat_cell_idx(app, 0, "Active Time", v1);
+        add_stat_cell_idx(app, 1, "Read Speed",  v2);
+        add_stat_cell_idx(app, 2, "Write Speed", v3);
+        add_stat_cell_idx(app, 3, "Drive Type",  v4);
+        add_stat_cell_idx(app, 4, "Capacity",    v5);
+        add_stat_cell_idx(app, 5, "Root Used",   v6);
+        add_stat_cell_idx(app, 6, "Root Free",   v7);
+        add_stat_cell_idx(app, 7, "Device",      v8);
     } else if (app->perf_sel == PERF_NET) {
         hm_fmt_speed_kbps(pf->net_rx_kbps, v1, sizeof(v1));
         hm_fmt_speed_kbps(pf->net_tx_kbps, v2, sizeof(v2));
         snprintf(v3, sizeof(v3), "%.1f MB", pf->net_tot_rx_mb);
         snprintf(v4, sizeof(v4), "%.1f MB", pf->net_tot_tx_mb);
 
-        add_stat_cell(app->perf_stats_grid, 0, 0, "Receive Speed", v1);
-        add_stat_cell(app->perf_stats_grid, 1, 0, "Send Speed",    v2);
-        add_stat_cell(app->perf_stats_grid, 2, 0, "Total Recv",    v3);
-        add_stat_cell(app->perf_stats_grid, 3, 0, "Total Sent",    v4);
-        add_stat_cell(app->perf_stats_grid, 0, 1, "Adapter",       pf->net_iface);
-        add_stat_cell(app->perf_stats_grid, 1, 1, "IPv4 Address",  pf->net_ipv4);
-        add_stat_cell(app->perf_stats_grid, 2, 1, "MAC Address",   pf->net_mac);
-        add_stat_cell(app->perf_stats_grid, 3, 1, "Link Speed",    pf->net_link);
+        add_stat_cell_idx(app, 0, "Receive",    v1);
+        add_stat_cell_idx(app, 1, "Send",       v2);
+        add_stat_cell_idx(app, 2, "Total Recv", v3);
+        add_stat_cell_idx(app, 3, "Total Sent", v4);
+        add_stat_cell_idx(app, 4, "Adapter",    pf->net_iface);
+        add_stat_cell_idx(app, 5, "IPv4",       pf->net_ipv4);
+        add_stat_cell_idx(app, 6, "MAC",        pf->net_mac);
+        add_stat_cell_idx(app, 7, "Link Speed", pf->net_link);
     } else if (app->perf_sel == PERF_GPU) {
         snprintf(v1, sizeof(v1), "%.0f%%", pf->gpu_pct);
-        snprintf(v2, sizeof(v2), "%.0f / %.0f MB", pf->gpu_vram_used_mb, pf->gpu_vram_tot_mb);
-        add_stat_cell(app->perf_stats_grid, 0, 0, "Utilization", v1);
-        add_stat_cell(app->perf_stats_grid, 1, 0, "VRAM",        v2);
-        add_stat_cell(app->perf_stats_grid, 2, 0, "Driver",      pf->gpu_driver);
-        add_stat_cell(app->perf_stats_grid, 3, 0, "Adapter",     pf->gpu_name);
+        if (pf->gpu_mhz > 1.0 && pf->gpu_max_mhz > 1.0)
+            snprintf(v2, sizeof(v2), "%.0f / %.0f MHz", pf->gpu_mhz, pf->gpu_max_mhz);
+        else if (pf->gpu_vram_tot_mb > 1.0)
+            snprintf(v2, sizeof(v2), "%.0f / %.0f MB", pf->gpu_vram_used_mb, pf->gpu_vram_tot_mb);
+        else
+            snprintf(v2, sizeof(v2), "Shared System RAM");
+        add_stat_cell_idx(app, 0, "GPU Load", v1);
+        add_stat_cell_idx(app, 1, pf->gpu_mhz > 1.0 ? "GPU Clock" : "Memory", v2);
+        add_stat_cell_idx(app, 2, "Driver",   pf->gpu_driver);
+        add_stat_cell_idx(app, 3, "Adapter",  pf->gpu_name);
     }
     gtk_widget_show_all(app->perf_stats_grid);
 }
@@ -454,8 +495,9 @@ GtkWidget *hm_perf_build_ui(MonApp *app) {
     gtk_container_set_border_width(GTK_CONTAINER(app->perf_root), 12);
 
     GtkWidget *left_sc = gtk_scrolled_window_new(NULL, NULL);
+    app->perf_left_sc = left_sc;
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(left_sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_widget_set_size_request(left_sc, 214, -1);
+    gtk_widget_set_size_request(left_sc, 184, -1);
     gtk_widget_set_hexpand(left_sc, FALSE);
 
     GtkWidget *left_vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
@@ -471,7 +513,7 @@ GtkWidget *hm_perf_build_ui(MonApp *app) {
 
         GtkWidget *hb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         GtkWidget *sp = gtk_drawing_area_new();
-        gtk_widget_set_size_request(sp, 58, 40);
+        gtk_widget_set_size_request(sp, 48, 36);
         g_object_set_data(G_OBJECT(sp), "perf-kind", GINT_TO_POINTER(i));
         g_signal_connect(sp, "draw", G_CALLBACK(on_spark_draw), app);
 
@@ -500,8 +542,7 @@ GtkWidget *hm_perf_build_ui(MonApp *app) {
     gtk_container_add(GTK_CONTAINER(left_sc), left_vb);
 
     GtkWidget *right_sc = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(right_sc), GTK_POLICY_EXTERNAL, GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(right_sc), FALSE);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(right_sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_widget_set_hexpand(right_sc, TRUE);
 
     GtkWidget *rvb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
@@ -520,7 +561,7 @@ GtkWidget *hm_perf_build_ui(MonApp *app) {
     gtk_box_pack_start(GTK_BOX(rtitle_col), app->perf_lbl_title, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(rtitle_col), app->perf_lbl_hw,    FALSE, FALSE, 0);
 
-    app->perf_btn_cores = gtk_button_new_with_label("Logical Processors");
+    app->perf_btn_cores = gtk_button_new_with_label("Per-Core Graph");
     gtk_widget_set_can_focus(app->perf_btn_cores, FALSE);
     gtk_widget_set_valign(app->perf_btn_cores, GTK_ALIGN_CENTER);
     gtk_style_context_add_class(gtk_widget_get_style_context(app->perf_btn_cores), "hm-pill-btn");

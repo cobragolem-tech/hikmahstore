@@ -413,8 +413,35 @@ void hm_sample_perf(MonApp *app) {
     }
 
     if (pf->has_gpu) {
-        if (read_small_file("/sys/class/drm/card0/device/gpu_busy_percent", tmp, sizeof(tmp)))
-            pf->gpu_pct = atof(tmp);
+        bool got_busy = false;
+        const char *busy_paths[2] = {
+            "/sys/class/drm/card0/device/gpu_busy_percent",
+            "/sys/class/drm/card1/device/gpu_busy_percent"
+        };
+        for (int i = 0; i < 2; i++) {
+            if (read_small_file(busy_paths[i], tmp, sizeof(tmp))) {
+                pf->gpu_pct = atof(tmp);
+                got_busy = true;
+                break;
+            }
+        }
+        double cur_f = 0.0, max_f = 0.0, min_f = 0.0;
+        if (read_small_file("/sys/class/drm/card0/gt_act_freq_mhz", tmp, sizeof(tmp)) ||
+            read_small_file("/sys/class/drm/card0/gt_cur_freq_mhz", tmp, sizeof(tmp)))
+            cur_f = atof(tmp);
+        if (read_small_file("/sys/class/drm/card0/gt_max_freq_mhz", tmp, sizeof(tmp)) ||
+            read_small_file("/sys/class/drm/card0/gt_RP0_freq_mhz", tmp, sizeof(tmp)))
+            max_f = atof(tmp);
+        if (read_small_file("/sys/class/drm/card0/gt_min_freq_mhz", tmp, sizeof(tmp)) ||
+            read_small_file("/sys/class/drm/card0/gt_RPn_freq_mhz", tmp, sizeof(tmp)))
+            min_f = atof(tmp);
+        pf->gpu_mhz = cur_f;
+        pf->gpu_max_mhz = max_f;
+        if (!got_busy && max_f > min_f && cur_f >= min_f) {
+            pf->gpu_pct = ((cur_f - min_f) / (max_f - min_f)) * 100.0;
+            if (pf->gpu_pct < 0.0) pf->gpu_pct = 0.0;
+            if (pf->gpu_pct > 100.0) pf->gpu_pct = 100.0;
+        }
         if (read_small_file("/sys/class/drm/card0/device/mem_info_vram_used", tmp, sizeof(tmp)))
             pf->gpu_vram_used_mb = atof(tmp) / (1024.0 * 1024.0);
         if (read_small_file("/sys/class/drm/card0/device/mem_info_vram_total", tmp, sizeof(tmp)))
@@ -479,6 +506,25 @@ static const char *proc_state_label(char ch) {
         case 'I': return "Idle";
         default:  return "Active";
     }
+}
+
+static const char *cached_uid_name(uid_t uid) {
+    static uid_t ids[32];
+    static char names[32][64];
+    static int cnt = 0;
+    for (int i = 0; i < cnt; i++) if (ids[i] == uid) return names[i];
+    struct passwd *pw = getpwuid(uid);
+    const char *nm = (pw && pw->pw_name) ? pw->pw_name : NULL;
+    if (cnt < 32) {
+        ids[cnt] = uid;
+        if (nm) snprintf(names[cnt], sizeof(names[cnt]), "%.63s", nm);
+        else    snprintf(names[cnt], sizeof(names[cnt]), "%u", (unsigned)uid);
+        return names[cnt++];
+    }
+    static char fb[64];
+    if (nm) snprintf(fb, sizeof(fb), "%.63s", nm);
+    else    snprintf(fb, sizeof(fb), "%u", (unsigned)uid);
+    return fb;
 }
 
 void hm_sample_procs(MonApp *app) {
@@ -560,9 +606,7 @@ void hm_sample_procs(MonApp *app) {
             fclose(sf);
         }
 
-        struct passwd *pw = getpwuid(pe->uid);
-        if (pw && pw->pw_name) snprintf(pe->user, sizeof(pe->user), "%.63s", pw->pw_name);
-        else snprintf(pe->user, sizeof(pe->user), "%u", (unsigned)pe->uid);
+        snprintf(pe->user, sizeof(pe->user), "%.63s", cached_uid_name(pe->uid));
 
         char cp_path[64];
         snprintf(cp_path, sizeof(cp_path), "/proc/%d/cmdline", pid);
@@ -583,7 +627,7 @@ void hm_sample_procs(MonApp *app) {
 
         char io_path[64];
         snprintf(io_path, sizeof(io_path), "/proc/%d/io", pid);
-        FILE *iof = fopen(io_path, "r");
+        FILE *iof = (pe->uid == my_uid || my_uid == 0) ? fopen(io_path, "r") : NULL;
         if (iof) {
             char il[128];
             unsigned long long rb = 0, wb = 0;
@@ -598,8 +642,8 @@ void hm_sample_procs(MonApp *app) {
         const PrevProcSample *prev = find_prev_proc(app, pid);
         if (prev && djiff > 0 && pe->cpu_ticks >= prev->cpu_ticks) {
             unsigned long long dp = pe->cpu_ticks - prev->cpu_ticks;
-            pe->cpu_pct = 100.0 * (double)dp / (double)djiff * (double)app->perf.logical_cores;
-            if (pe->cpu_pct > 100.0 * app->perf.logical_cores) pe->cpu_pct = 100.0 * app->perf.logical_cores;
+            pe->cpu_pct = 100.0 * (double)dp / (double)djiff;
+            if (pe->cpu_pct > 100.0) pe->cpu_pct = 100.0;
         }
         if (prev && pe->io_bytes >= prev->io_bytes && dt > 0.05) {
             pe->disk_kbps = ((double)(pe->io_bytes - prev->io_bytes) / 1024.0) / dt;
