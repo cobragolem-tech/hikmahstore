@@ -1,12 +1,12 @@
 {
   "id": "hikmah-taskbar",
   "name": "Hikmah Taskbar",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "category": "System",
   "arch": "amd64",
-  "description": "Windows 10 style Taskbar with Fullscreen Hide & Intelligent Auto-Hide",
-  "package": "pool/hikmah-taskbar_2.9.0_amd64.hik",
+  "description": "Taskbar with Fullscreen Hide & Intelligent Auto-Hide",
+  "package": "pool/hikmah-taskbar_2.9.1_amd64.hik",
   "icon": "apps/hikmah-taskbar/icon.png",
-  "size_bytes": 72972,
-  "sha256": "b60c373d2d51e5fbe4624583c149f8a24911349bc43af749ff13ee965ce5b167"
+  "size_bytes": 73092,
+  "sha256": "64512e8bd4a4a8192931efdee6c3c4012e3f75f8f6f801c9d2307bbc4c7ca781"
 }
