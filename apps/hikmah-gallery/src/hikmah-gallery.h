@@ -6,6 +6,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <gdk/gdkkeysyms.h>
+#include <gdk/gdkx.h>
 #include <gtk/gtk.h>
 #include <math.h>
 #include <pthread.h>
@@ -15,17 +16,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER            "1.0.2"
+#define HG_VER            "1.1.0"
 #define HG_DEFAULT_ACCENT "#0078d7"
 #define HG_MAX_ITEMS      4096
 #define HG_MAX_ALBUMS     256
-#define HG_THUMB_SZ       168
+#define HG_THUMB_SZ       164
+#define HG_MAX_TRACKS     32
 
 typedef enum {
     NAV_PICTURES = 0,
@@ -86,6 +90,48 @@ typedef struct {
 } DupEntry;
 
 typedef struct {
+    int id;
+    char type[16];
+    char label[128];
+    bool selected;
+} MpvTrack;
+
+typedef struct {
+    GtkWidget *root_box;
+    GtkWidget *video_stage;
+    GtkWidget *btn_play;
+    GtkWidget *img_play;
+    GtkWidget *seek_scale;
+    GtkWidget *lbl_cur;
+    GtkWidget *lbl_tot;
+    GtkWidget *btn_mute;
+    GtkWidget *img_mute;
+    GtkWidget *vol_scale;
+    GtkWidget *btn_speed;
+    GtkWidget *btn_audio;
+    GtkWidget *btn_sub;
+    GtkWidget *btn_fs;
+
+    pid_t mpv_pid;
+    char sock_path[256];
+    char cur_file[1024];
+    bool active;
+    bool paused;
+    bool muted;
+    bool ignore_seek;
+    bool ignore_vol;
+    bool is_fs;
+    double pos;
+    double dur;
+    double volume;
+    double speed;
+    guint poll_tid;
+
+    MpvTrack tracks[HG_MAX_TRACKS];
+    int track_count;
+} VideoPlayer;
+
+typedef struct {
     GtkWidget *win;
     GtkWidget *overlay;
     GtkWidget *main_hbox;
@@ -100,6 +146,8 @@ typedef struct {
     GtkWidget *browse_box;
     GtkWidget *btn_menu;
     GtkWidget *btn_back_album;
+    GtkWidget *btn_lock_vault;
+    GtkWidget *btn_select_toggle;
     GtkWidget *lbl_header;
     GtkWidget *lbl_subcount;
     GtkWidget *search_entry;
@@ -109,17 +157,21 @@ typedef struct {
     GtkWidget *browse_event;
     GtkWidget *content_box;
 
-    GtkWidget *viewer_overlay;
     GtkWidget *viewer_box;
+    GtkWidget *viewer_hdr;
     GtkWidget *lbl_view_title;
     GtkWidget *btn_view_info;
     GtkWidget *btn_view_fav;
-    GtkWidget *view_scroll;
+    GtkWidget *btn_view_rot;
+    GtkWidget *viewer_mode_stack;
+    GtkWidget *viewer_overlay;
     GtkWidget *view_image_area;
     GtkWidget *info_popover;
     GtkWidget *lbl_info_body;
+    GtkWidget *filmstrip_sc;
     GtkWidget *filmstrip_box;
 
+    VideoPlayer vp;
     GtkCssProvider *css_prov;
 
     NavSection nav;
@@ -129,13 +181,13 @@ typedef struct {
     bool is_maximized;
     bool in_viewer;
     bool select_mode;
+    int last_clicked_fpos;
     bool private_unlocked;
     bool slideshow_on;
     guint slideshow_tid;
 
     bool drag_selecting;
     double drag_x0, drag_y0, drag_x1, drag_y1;
-    GtkWidget *rubber_overlay;
 
     int view_filtered_pos;
     GdkPixbuf *view_pixbuf;
@@ -165,10 +217,6 @@ typedef struct {
     int filtered_count;
     AlbumItem albums[HG_MAX_ALBUMS];
     int album_count;
-
-    char **clip_paths;
-    int clip_count;
-    bool clip_is_cut;
 } GalApp;
 
 extern volatile sig_atomic_t g_hg_reload_sys;
@@ -206,5 +254,12 @@ void hg_clipboard_set_files(GalApp *app, char **paths, int count, bool is_cut);
 void hg_open_in_folder(GalApp *app, const char *path);
 void hg_launch_video_external_fallback(const char *path);
 int  hg_find_duplicates(GalApp *app, DupEntry *out, int max_out);
+
+GtkWidget *hg_video_build_ui(GalApp *app);
+void hg_video_play(GalApp *app, const char *filepath);
+void hg_video_stop(GalApp *app);
+void hg_video_toggle_pause(GalApp *app);
+void hg_video_seek_rel(GalApp *app, double delta);
+void hg_video_toggle_fullscreen(GalApp *app);
 
 #endif
