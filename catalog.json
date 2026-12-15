@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-15T12:57:46Z",
+  "updated_utc": "2026-12-15T13:12:58Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -87,6 +87,18 @@
       "icon": "",
       "size_bytes": 64020,
       "sha256": "b62224558b1bf5fb78e11f205943197b3b201f960b4386d71aa7006c0716396d"
+    },
+    {
+      "id": "hikmah-snip",
+      "name": "Snipping Tool",
+      "version": "1.0.0",
+      "category": "Utility",
+      "arch": "amd64",
+      "description": "Windows 10/11 style Screen Capture, 2x Magnifier, Clipboard & OCR for Hikmah OS 2.0",
+      "package": "pool/hikmah-snip_1.0.0_amd64.hik",
+      "icon": "",
+      "size_bytes": 18916,
+      "sha256": "659d6e1d96499889e366ad5e2ed643849f8824a00a44e137ef80d239bbae3fa6"
     },
     {
       "id": "hikmah-startmenu",
