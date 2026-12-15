@@ -2589,16 +2589,47 @@ int main(int argc, char **argv) {
     gtk_window_set_focus(GTK_WINDOW(app.win), NULL);
     g_idle_add(on_clear_initial_focus, &app);
 
-    if (argc > 1 && argv[1][0] && access(argv[1], R_OK) == 0) {
-        char *abs_p = realpath(argv[1], NULL);
-        if (abs_p) {
-            for (int f = 0; f < app.filtered_count; f++) {
-                if (strcmp(app.items[app.filtered[f]].fullpath, abs_p) == 0) {
-                    ui_open_viewer(&app, f);
-                    break;
+    if (argc > 1 && argv[1][0]) {
+        const char *arg_raw = argv[1];
+        char path_buf[1024] = "";
+        if (strncmp(arg_raw, "file://", 7) == 0) {
+            gchar *dec = g_filename_from_uri(arg_raw, NULL, NULL);
+            if (dec) { snprintf(path_buf, sizeof(path_buf), "%.1023s", dec); g_free(dec); }
+        } else {
+            snprintf(path_buf, sizeof(path_buf), "%.1023s", arg_raw);
+        }
+        if (path_buf[0] && access(path_buf, R_OK) == 0) {
+            char *abs_p = realpath(path_buf, NULL);
+            if (abs_p) {
+                if (hg_is_video_ext(abs_p)) ui_navigate(&app, NAV_VIDEOS);
+                int found = -1;
+                for (int f = 0; f < app.filtered_count; f++) {
+                    if (strcmp(app.items[app.filtered[f]].fullpath, abs_p) == 0) { found = f; break; }
                 }
+                if (found < 0 && app.item_count < HG_MAX_ITEMS) {
+                    struct stat st;
+                    if (stat(abs_p, &st) == 0) {
+                        int idx = app.item_count++;
+                        MediaItem *mi = &app.items[idx];
+                        memset(mi, 0, sizeof(*mi));
+                        const char *sl = strrchr(abs_p, '/');
+                        snprintf(mi->filename, sizeof(mi->filename), "%.255s", sl ? (sl + 1) : abs_p);
+                        snprintf(mi->fullpath, sizeof(mi->fullpath), "%.1023s", abs_p);
+                        if (sl) {
+                            size_t dl = (size_t)(sl - abs_p);
+                            if (dl >= sizeof(mi->dirpath)) dl = sizeof(mi->dirpath) - 1;
+                            memcpy(mi->dirpath, abs_p, dl); mi->dirpath[dl] = '\0';
+                        }
+                        mi->kind  = hg_is_video_ext(abs_p) ? MEDIA_VIDEO : MEDIA_IMAGE;
+                        mi->mtime = st.st_mtime;
+                        mi->size  = st.st_size;
+                        app.filtered[app.filtered_count] = idx;
+                        found = app.filtered_count++;
+                    }
+                }
+                if (found >= 0) ui_open_viewer(&app, found);
+                free(abs_p);
             }
-            free(abs_p);
         }
     }
 
