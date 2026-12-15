@@ -582,7 +582,7 @@ static void apply_rubber_selection_in_container(GtkWidget *container, GalApp *ap
         if (fp_ptr) {
             int fpos = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(child), "fpos"));
             int cx = 0, cy = 0;
-            if (gtk_widget_translate_coordinates(child, app->rubber_overlay, 0, 0, &cx, &cy)) {
+            if (gtk_widget_translate_coordinates(child, app->browse_event, 0, 0, &cx, &cy)) {
                 GdkRectangle tr = { cx, cy, gtk_widget_get_allocated_width(child), gtk_widget_get_allocated_height(child) };
                 if (gdk_rectangle_intersect(sel_rect, &tr, NULL)) {
                     if (fpos >= 0 && fpos < app->filtered_count) {
@@ -615,7 +615,7 @@ static gboolean on_browse_motion(GtkWidget *w, GdkEventMotion *ev, gpointer data
     if (!app->drag_selecting) return FALSE;
     app->drag_x1 = ev->x;
     app->drag_y1 = ev->y;
-    gtk_widget_queue_draw(app->rubber_overlay);
+    gtk_widget_queue_draw(app->browse_event);
     return FALSE;
 }
 
@@ -636,7 +636,7 @@ static gboolean on_browse_release(GtkWidget *w, GdkEventButton *ev, gpointer dat
         ui_render_browse(app);
         ui_update_sel_toolbar(app);
     }
-    gtk_widget_queue_draw(app->rubber_overlay);
+    gtk_widget_queue_draw(app->browse_event);
     return FALSE;
 }
 
@@ -654,6 +654,7 @@ static GtkWidget *make_media_tile(GalApp *app, int fpos) {
     MediaItem *it = &app->items[app->filtered[fpos]];
 
     GtkWidget *evb = gtk_event_box_new();
+    gtk_event_box_set_above_child(GTK_EVENT_BOX(evb), TRUE);
     gtk_widget_add_events(evb, GDK_BUTTON_PRESS_MASK);
     g_object_set_data(G_OBJECT(evb), "is-tile", GINT_TO_POINTER(1));
     g_object_set_data(G_OBJECT(evb), "fpos", GINT_TO_POINTER(fpos));
@@ -746,6 +747,7 @@ static void ui_render_browse(GalApp *app) {
             snprintf(fake.fullpath, sizeof(fake.fullpath), "%s", app->albums[i].cover_path);
             fake.kind = app->albums[i].cover_kind;
             fake.mtime = app->albums[i].latest_mtime;
+            fake.size  = app->albums[i].cover_size;
             GdkPixbuf *pb = hg_get_thumb(app, &fake, 160);
             GtkWidget *img = pb ? gtk_image_new_from_pixbuf(pb) : gtk_image_new_from_icon_name("folder-pictures", GTK_ICON_SIZE_DIALOG);
             if (pb) g_object_unref(pb);
@@ -1539,30 +1541,27 @@ int main(int argc, char **argv) {
     gtk_box_pack_end(GTK_BOX(app.sel_toolbar), sb_cp,  FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(app.sel_toolbar), sb_all, FALSE, FALSE, 0);
 
-    /* Scrollable Content + Blue Rubberband Overlay */
-    GtkWidget *grid_ov = gtk_overlay_new();
+    /* Scrollable Content with non-blocking Blue Rubberband Draw */
+    app.browse_scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(app.browse_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+
     app.browse_event = gtk_event_box_new();
+    gtk_event_box_set_visible_window(GTK_EVENT_BOX(app.browse_event), FALSE);
+    gtk_event_box_set_above_child(GTK_EVENT_BOX(app.browse_event), FALSE);
     gtk_widget_add_events(app.browse_event, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
     g_signal_connect(app.browse_event, "button-press-event",   G_CALLBACK(on_browse_press),   &app);
     g_signal_connect(app.browse_event, "motion-notify-event",  G_CALLBACK(on_browse_motion),  &app);
     g_signal_connect(app.browse_event, "button-release-event", G_CALLBACK(on_browse_release), &app);
+    g_signal_connect_after(app.browse_event, "draw",           G_CALLBACK(on_rubber_draw),    &app);
 
-    app.browse_scroll = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(app.browse_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     app.content_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_container_set_border_width(GTK_CONTAINER(app.content_box), 14);
-    gtk_container_add(GTK_CONTAINER(app.browse_scroll), app.content_box);
-    gtk_container_add(GTK_CONTAINER(app.browse_event), app.browse_scroll);
-    gtk_container_add(GTK_CONTAINER(grid_ov), app.browse_event);
-
-    app.rubber_overlay = gtk_drawing_area_new();
-    g_signal_connect(app.rubber_overlay, "draw", G_CALLBACK(on_rubber_draw), &app);
-    gtk_overlay_add_overlay(GTK_OVERLAY(grid_ov), app.rubber_overlay);
-    gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(grid_ov), app.rubber_overlay, TRUE);
+    gtk_container_add(GTK_CONTAINER(app.browse_event), app.content_box);
+    gtk_container_add(GTK_CONTAINER(app.browse_scroll), app.browse_event);
 
     gtk_box_pack_start(GTK_BOX(app.browse_box), hdr, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.browse_box), app.sel_toolbar, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(app.browse_box), grid_ov, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(app.browse_box), app.browse_scroll, TRUE, TRUE, 0);
     gtk_stack_add_named(GTK_STACK(app.right_stack), app.browse_box, "browse");
 
     /* ---- PAGE 2: FULL MEDIA VIEWER ---- */

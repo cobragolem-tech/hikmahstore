@@ -21,7 +21,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER            "1.0.1"
+#define HG_VER            "1.0.2"
 #define HG_DEFAULT_ACCENT "#0078d7"
 #define HG_MAX_ITEMS      4096
 #define HG_MAX_ALBUMS     256
@@ -64,6 +64,7 @@ typedef struct {
     char dirpath[768];
     char cover_path[1024];
     MediaKind cover_kind;
+    off_t cover_size;
     int count;
     time_t latest_mtime;
 } AlbumItem;

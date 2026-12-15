@@ -81,7 +81,7 @@ static const char *ext_of(const char *name) {
 
 bool hg_is_image_ext(const char *name) {
     const char *e = ext_of(name);
-    const char *exts[] = { "jpg","jpeg","png","webp","bmp","gif","tif","tiff","svg","ico","heic","avif", NULL };
+    const char *exts[] = { "jpg","jpeg","png","webp","bmp","gif","tif","tiff","heic","avif", NULL };
     for (int i = 0; exts[i]; i++) if (strcasecmp(e, exts[i]) == 0) return true;
     return false;
 }
@@ -169,12 +169,25 @@ bool hg_fav_toggle(GalApp *app, const char *path) {
 
 /* ==================== MEDIA & ALBUM SCANNER ==================== */
 static bool should_skip_dir(const char *name) {
-    if (name[0] == '.') return true;
+    if (!name || !name[0] || name[0] == '.') return true;
+    if (strncasecmp(name, "hikmah", 6) == 0) return true;
     const char *skip[] = {
-        "node_modules", "__pycache__", "rootfs", "build", "dist", "target",
-        "hikmah-v2", "hikmahstore", "snap", "go", "venv", ".venv", NULL
+        "node_modules", "__pycache__", "rootfs", "overlay", "build", "dist", "target",
+        "snap", "go", "venv", ".venv", "out", "iso", "DEBIAN", "tmp", "cache",
+        "actions", "apps", "categories", "devices", "mimetypes", "places", "status", "emblems", NULL
     };
-    for (int i = 0; skip[i]; i++) if (strcmp(name, skip[i]) == 0) return true;
+    for (int i = 0; skip[i]; i++) if (strcasecmp(name, skip[i]) == 0) return true;
+    return false;
+}
+
+static bool is_system_or_repo_dir(const char *dir) {
+    if (!dir || strstr(dir, "/.") != NULL) return true;
+    const char *markers[] = { ".git", "index.theme", "DEBIAN", "Makefile", "package.json", "Cargo.toml", "pyproject.toml", NULL };
+    char testp[1200];
+    for (int i = 0; markers[i]; i++) {
+        snprintf(testp, sizeof(testp), "%s/%s", dir, markers[i]);
+        if (access(testp, F_OK) == 0) return true;
+    }
     return false;
 }
 
@@ -195,6 +208,7 @@ static int find_or_add_album(GalApp *app, const char *dirpath) {
 
 static void scan_dir_recursive(GalApp *app, const char *dir, int depth) {
     if (depth > 5 || app->item_count >= HG_MAX_ITEMS) return;
+    if (depth > 0 && is_system_or_repo_dir(dir)) return;
     DIR *d = opendir(dir);
     if (!d) return;
 
@@ -234,10 +248,14 @@ static void scan_dir_recursive(GalApp *app, const char *dir, int depth) {
         if (ai >= 0) {
             AlbumItem *al = &app->albums[ai];
             al->count++;
-            if (it->mtime >= al->latest_mtime || !al->cover_path[0]) {
-                al->latest_mtime = it->mtime;
+            bool better = (!al->cover_path[0])
+                       || (al->cover_kind == MEDIA_VIDEO && it->kind == MEDIA_IMAGE)
+                       || (it->kind == al->cover_kind && it->mtime >= al->latest_mtime);
+            if (it->mtime > al->latest_mtime) al->latest_mtime = it->mtime;
+            if (better) {
                 snprintf(al->cover_path, sizeof(al->cover_path), "%.1023s", fp);
                 al->cover_kind = it->kind;
+                al->cover_size = it->size;
             }
         }
     }
