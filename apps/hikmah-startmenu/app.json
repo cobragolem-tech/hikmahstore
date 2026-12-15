@@ -7,6 +7,6 @@
   "description": "Metro Classic Start Menu for Hikmah OS 2.0",
   "package": "pool/hikmah-startmenu_2.8.8_amd64.hik",
   "icon": "",
-  "size_bytes": 58360,
-  "sha256": "7719f683c96aefa8aca108294ab21b1165dba6f8a06d0cf15646a946a6e12e94"
+  "size_bytes": 58372,
+  "sha256": "c90b1c802a3edef5ddf372df5a520e2671f4c5682b67fbe6040a9e8ec3ccae40"
 }
