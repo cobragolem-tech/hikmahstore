@@ -568,6 +568,85 @@ static void on_bulk_vault_mi(GtkMenuItem *m, gpointer d)  { (void)m; bulk_vault(
 static void on_bulk_rest_mi(GtkMenuItem *m, gpointer d)   { (void)m; bulk_restore_trash((GalApp *)d); }
 static void on_bulk_del_mi(GtkMenuItem *m, gpointer d)    { (void)m; bulk_delete((GalApp *)d); }
 
+static void on_bulk_sel_all_mi(GtkMenuItem *m, gpointer d)   { (void)m; GalApp *a = (GalApp *)d; a->select_mode = true; for (int i = 0; i < a->filtered_count; i++) a->items[a->filtered[i]].selected = true; ui_sync_all_tiles_visual(a); ui_update_sel_header(a); }
+static void on_bulk_desel_mi(GtkMenuItem *m, gpointer d)     { (void)m; GalApp *a = (GalApp *)d; for (int i = 0; i < a->item_count; i++) a->items[i].selected = false; a->last_clicked_fpos = -1; ui_sync_all_tiles_visual(a); ui_update_sel_header(a); }
+static void on_bulk_copy_mi(GtkMenuItem *m, gpointer d)      { (void)m; bulk_copy_cut((GalApp *)d, false); }
+static void on_bulk_cut_mi(GtkMenuItem *m, gpointer d)       { (void)m; bulk_copy_cut((GalApp *)d, true);  }
+
+static void on_sel_compact_more_btn(GtkButton *b, gpointer data) {
+    GalApp *app = (GalApp *)data;
+    int scnt = count_selected(app);
+    char lbl[96];
+    GtkWidget *m = gtk_menu_new();
+    gtk_menu_set_reserve_toggle_size(GTK_MENU(m), FALSE);
+
+    GtkWidget *msa = gtk_menu_item_new_with_label("Select All");
+    g_signal_connect(msa, "activate", G_CALLBACK(on_bulk_sel_all_mi), app);
+    gtk_menu_shell_append(GTK_MENU_SHELL(m), msa);
+
+    GtkWidget *mds = gtk_menu_item_new_with_label("Deselect All");
+    gtk_widget_set_sensitive(mds, scnt > 0);
+    g_signal_connect(mds, "activate", G_CALLBACK(on_bulk_desel_mi), app);
+    gtk_menu_shell_append(GTK_MENU_SHELL(m), mds);
+
+    if (scnt > 0) {
+        gtk_menu_shell_append(GTK_MENU_SHELL(m), gtk_separator_menu_item_new());
+        if (app->nav == NAV_TRASH) {
+            snprintf(lbl, sizeof(lbl), "Restore Selected (%d)", scnt);
+            GtkWidget *mr = gtk_menu_item_new_with_label(lbl);
+            g_signal_connect(mr, "activate", G_CALLBACK(on_bulk_rest_mi), app);
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), mr);
+
+            snprintf(lbl, sizeof(lbl), "Delete Permanently (%d)", scnt);
+            GtkWidget *md = gtk_menu_item_new_with_label(lbl);
+            g_signal_connect(md, "activate", G_CALLBACK(on_bulk_del_mi), app);
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), md);
+        } else {
+            snprintf(lbl, sizeof(lbl), "Copy (%d)", scnt);
+            GtkWidget *mcp = gtk_menu_item_new_with_label(lbl);
+            g_signal_connect(mcp, "activate", G_CALLBACK(on_bulk_copy_mi), app);
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), mcp);
+
+            snprintf(lbl, sizeof(lbl), "Cut (%d)", scnt);
+            GtkWidget *mct = gtk_menu_item_new_with_label(lbl);
+            g_signal_connect(mct, "activate", G_CALLBACK(on_bulk_cut_mi), app);
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), mct);
+
+            snprintf(lbl, sizeof(lbl), "Move to Album... (%d)", scnt);
+            GtkWidget *mm = gtk_menu_item_new_with_label(lbl);
+            g_signal_connect(mm, "activate", G_CALLBACK(on_bulk_mv_alb_mi), app);
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), mm);
+
+            snprintf(lbl, sizeof(lbl), "Copy to Album... (%d)", scnt);
+            GtkWidget *mc = gtk_menu_item_new_with_label(lbl);
+            g_signal_connect(mc, "activate", G_CALLBACK(on_bulk_cp_alb_mi), app);
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), mc);
+
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), gtk_separator_menu_item_new());
+
+            snprintf(lbl, sizeof(lbl), "Toggle Favorites (%d)", scnt);
+            GtkWidget *mf = gtk_menu_item_new_with_label(lbl);
+            g_signal_connect(mf, "activate", G_CALLBACK(on_bulk_fav_mi), app);
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), mf);
+
+            snprintf(lbl, sizeof(lbl), "%s (%d)",
+                     app->nav == NAV_PRIVATE ? "Unhide from Vault" : "Move to Private Vault", scnt);
+            GtkWidget *mv = gtk_menu_item_new_with_label(lbl);
+            g_signal_connect(mv, "activate", G_CALLBACK(on_bulk_vault_mi), app);
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), mv);
+
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), gtk_separator_menu_item_new());
+
+            snprintf(lbl, sizeof(lbl), "Move to Recycle Bin (%d)", scnt);
+            GtkWidget *md = gtk_menu_item_new_with_label(lbl);
+            g_signal_connect(md, "activate", G_CALLBACK(on_bulk_del_mi), app);
+            gtk_menu_shell_append(GTK_MENU_SHELL(m), md);
+        }
+    }
+    gtk_widget_show_all(m);
+    gtk_menu_popup_at_widget(GTK_MENU(m), GTK_WIDGET(b), GDK_GRAVITY_SOUTH_EAST, GDK_GRAVITY_NORTH_EAST, NULL);
+}
+
 static void on_sel_actions_dropdown(GtkButton *b, gpointer data) {
     GalApp *app = (GalApp *)data;
     int scnt = count_selected(app);
@@ -624,6 +703,23 @@ static void on_sel_actions_dropdown(GtkButton *b, gpointer data) {
 }
 
 /* ==================== CONTEXT MENU (RIGHT CLICK ON TILE) ==================== */
+static void on_ctx_edit_photo(GtkMenuItem *mi, gpointer data) {
+    GalApp *app = (GalApp *)data;
+    int fpos = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(mi), "fpos"));
+    if (fpos < 0 || fpos >= app->filtered_count) return;
+    if (app->items[app->filtered[fpos]].kind == MEDIA_IMAGE) {
+        app->view_filtered_pos = fpos;
+        hg_editor_open(app, app->items[app->filtered[fpos]].fullpath);
+    }
+}
+static void on_ctx_ocr_photo(GtkMenuItem *mi, gpointer data) {
+    GalApp *app = (GalApp *)data;
+    int fpos = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(mi), "fpos"));
+    if (fpos < 0 || fpos >= app->filtered_count) return;
+    if (app->items[app->filtered[fpos]].kind == MEDIA_IMAGE) {
+        hg_ocr_show_dialog(app, app->items[app->filtered[fpos]].fullpath);
+    }
+}
 static void on_ctx_open(GtkMenuItem *mi, gpointer data) {
     GalApp *app = (GalApp *)data;
     int fpos = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(mi), "fpos"));
@@ -762,6 +858,10 @@ static void show_tile_context_menu(GalApp *app, int fpos, GdkEventButton *ev) {
     } else {
         if (!bulk) {
             add_mi(menu, it->kind == MEDIA_VIDEO ? "Play Video" : "Open", fpos, G_CALLBACK(on_ctx_open), app);
+            if (it->kind == MEDIA_IMAGE) {
+                add_mi(menu, "Edit Photo...", fpos, G_CALLBACK(on_ctx_edit_photo), app);
+                add_mi(menu, "Extract Text (OCR)...", fpos, G_CALLBACK(on_ctx_ocr_photo), app);
+            }
             gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
         }
         snprintf(lbl, sizeof(lbl), "Copy%s", tag);
@@ -794,18 +894,37 @@ static void ui_update_sel_header(GalApp *app) {
 
     if (active) {
         char buf[48];
-        snprintf(buf, sizeof(buf), "%d selected", n);
+        snprintf(buf, sizeof(buf), app->is_compact_hdr ? "%d sel" : "%d selected", n);
         gtk_label_set_text(GTK_LABEL(app->lbl_sel_pill), buf);
         gtk_widget_set_sensitive(app->btn_sel_deselect, n > 0);
         gtk_widget_set_sensitive(app->btn_sel_copy,     n > 0);
         gtk_widget_set_sensitive(app->btn_sel_cut,      n > 0);
         gtk_widget_set_sensitive(app->btn_sel_actions,  n > 0);
         gtk_button_set_label(GTK_BUTTON(app->btn_sel_done), n > 0 ? "Discard" : "Cancel");
+
+        if (app->is_compact_hdr) {
+            gtk_widget_hide(app->btn_sel_all);
+            gtk_widget_hide(app->btn_sel_deselect);
+            gtk_widget_hide(app->btn_sel_copy);
+            gtk_widget_hide(app->btn_sel_cut);
+            gtk_widget_hide(app->btn_sel_actions);
+            gtk_widget_show(app->btn_sel_compact_more);
+        } else {
+            gtk_widget_show(app->btn_sel_all);
+            gtk_widget_show(app->btn_sel_deselect);
+            gtk_widget_show(app->btn_sel_copy);
+            gtk_widget_show(app->btn_sel_cut);
+            gtk_widget_show(app->btn_sel_actions);
+            gtk_widget_hide(app->btn_sel_compact_more);
+        }
         gtk_widget_hide(app->hdr_normal_box);
         gtk_widget_show(app->hdr_sel_box);
     } else {
         gtk_widget_hide(app->hdr_sel_box);
+        gtk_widget_hide(app->btn_sel_compact_more);
         gtk_widget_show(app->hdr_normal_box);
+        if (app->is_compact_hdr) gtk_widget_hide(app->search_entry);
+        else                     gtk_widget_show(app->search_entry);
         if (app->nav == NAV_PRIVATE) gtk_widget_show(app->btn_lock_vault);
         else                         gtk_widget_hide(app->btn_lock_vault);
     }
@@ -1396,10 +1515,14 @@ static void ui_open_viewer(GalApp *app, int fpos) {
 
     if (it->kind == MEDIA_VIDEO) {
         gtk_widget_hide(app->btn_view_rot);
+        if (app->btn_view_edit) gtk_widget_hide(app->btn_view_edit);
+        if (app->btn_view_ocr)  gtk_widget_hide(app->btn_view_ocr);
         gtk_stack_set_visible_child_name(GTK_STACK(app->viewer_mode_stack), "video");
         hg_video_play(app, it->fullpath);
     } else {
         gtk_widget_show(app->btn_view_rot);
+        if (app->btn_view_edit) gtk_widget_show(app->btn_view_edit);
+        if (app->btn_view_ocr)  gtk_widget_show(app->btn_view_ocr);
         if (app->view_pixbuf) { g_object_unref(app->view_pixbuf); app->view_pixbuf = NULL; }
         GdkPixbuf *raw = gdk_pixbuf_new_from_file(it->fullpath, NULL);
         if (raw) {
@@ -1605,6 +1728,46 @@ static void on_view_fav_btn(GtkButton *b, gpointer d) {
     if (nf) gtk_style_context_add_class(gtk_widget_get_style_context(app->btn_view_fav), "hg-fav-on");
     else    gtk_style_context_remove_class(gtk_widget_get_style_context(app->btn_view_fav), "hg-fav-on");
 }
+static void on_view_edit_btn(GtkButton *b, gpointer d) {
+    (void)b;
+    GalApp *app = (GalApp *)d;
+    if (app->view_filtered_pos < 0 || app->view_filtered_pos >= app->filtered_count) return;
+    MediaItem *it = &app->items[app->filtered[app->view_filtered_pos]];
+    if (it->kind == MEDIA_IMAGE) hg_editor_open(app, it->fullpath);
+}
+
+static void on_view_ocr_btn(GtkButton *b, gpointer d) {
+    (void)b;
+    GalApp *app = (GalApp *)d;
+    if (app->view_filtered_pos < 0 || app->view_filtered_pos >= app->filtered_count) return;
+    MediaItem *it = &app->items[app->filtered[app->view_filtered_pos]];
+    if (it->kind == MEDIA_IMAGE) hg_ocr_show_dialog(app, it->fullpath);
+}
+
+void hg_ui_on_editor_closed(GalApp *app, bool saved, const char *saved_path) {
+    if (saved) {
+        ui_navigate(app, app->nav);
+        if (saved_path && saved_path[0]) {
+            for (int f = 0; f < app->filtered_count; f++) {
+                if (strcmp(app->items[app->filtered[f]].fullpath, saved_path) == 0) {
+                    ui_open_viewer(app, f);
+                    return;
+                }
+            }
+        }
+        return;
+    }
+    if (app->in_viewer) {
+        gtk_stack_set_visible_child_name(GTK_STACK(app->right_stack), "viewer");
+    } else {
+        gtk_stack_set_visible_child_name(GTK_STACK(app->right_stack), "browse");
+        if (app->is_wide) {
+            gtk_widget_show(app->left_spacer);
+            ui_set_drawer_open(app, true);
+        }
+    }
+}
+
 static void on_view_rot_btn(GtkButton *b, gpointer d) {
     (void)b;
     GalApp *app = (GalApp *)d;
@@ -1704,6 +1867,10 @@ static gboolean on_browse_scroll_zoom(GtkWidget *w, GdkEventScroll *ev, gpointer
 static gboolean on_key_press(GtkWidget *w, GdkEventKey *ev, gpointer data) {
     (void)w;
     GalApp *app = (GalApp *)data;
+    if (app->in_editor) {
+        if (ev->keyval == GDK_KEY_Escape) { hg_editor_close(app, false, NULL); return TRUE; }
+        return FALSE;
+    }
     if (app->in_viewer) {
         bool in_vid = (app->vp.active);
         if (ev->keyval == GDK_KEY_Escape) {
@@ -1762,7 +1929,7 @@ static gboolean on_win_delete(GtkWidget *w, GdkEvent *ev, gpointer data) {
 
 /* ==================== RESPONSIVE OVERLAY DRAWER ==================== */
 static void ui_set_drawer_open(GalApp *app, bool open) {
-    if (app->in_viewer) return;
+    if (app->in_viewer || app->in_editor) return;
     if (app->is_wide) {
         gtk_widget_hide(app->drawer_scrim);
         gtk_widget_hide(app->btn_drawer_close);
@@ -1806,19 +1973,31 @@ static gboolean on_scrim_press(GtkWidget *w, GdkEventButton *ev, gpointer data) 
 }
 
 static void update_responsive(GalApp *app, int w) {
-    bool wide = app->is_maximized || (w >= 820);
-    if (wide == app->is_wide) return;
+    bool wide = app->is_maximized || (w >= 760);
+    int content_w = wide ? (w - SIDEBAR_W) : w;
+    bool compact_h = !app->is_maximized && (content_w < 640);
+
+    bool changed_wide = (wide != app->is_wide);
+    bool changed_hdr  = (compact_h != app->is_compact_hdr);
     app->is_wide = wide;
-    if (app->in_viewer) return;
-    if (wide) {
-        gtk_widget_hide(app->btn_menu);
-        gtk_widget_show(app->left_spacer);
-        ui_set_drawer_open(app, true);
-    } else {
-        gtk_widget_show(app->btn_menu);
-        gtk_widget_hide(app->left_spacer);
-        ui_set_drawer_open(app, false);
-        gtk_widget_hide(app->sidebar_revealer);
+    app->is_compact_hdr = compact_h;
+
+    if (app->in_viewer || app->in_editor) return;
+
+    if (changed_wide) {
+        if (wide) {
+            gtk_widget_hide(app->btn_menu);
+            gtk_widget_show(app->left_spacer);
+            ui_set_drawer_open(app, true);
+        } else {
+            gtk_widget_show(app->btn_menu);
+            gtk_widget_hide(app->left_spacer);
+            ui_set_drawer_open(app, false);
+            gtk_widget_hide(app->sidebar_revealer);
+        }
+    }
+    if (changed_hdr || changed_wide) {
+        ui_update_sel_header(app);
     }
 }
 
@@ -1931,7 +2110,7 @@ int main(int argc, char **argv) {
     gtk_widget_set_name(app.win, "hg-win");
     gtk_window_set_title(GTK_WINDOW(app.win), "Gallery");
     gtk_window_set_default_size(GTK_WINDOW(app.win), 1060, 670);
-    gtk_widget_set_size_request(app.win, 360, 400);
+    gtk_widget_set_size_request(app.win, 340, 400);
     gtk_window_set_icon_name(GTK_WINDOW(app.win), "hikmah-gallery");
     g_signal_connect(app.win, "delete-event",       G_CALLBACK(on_win_delete), &app);
     g_signal_connect(app.win, "key-press-event",    G_CALLBACK(on_key_press),   &app);
@@ -1976,6 +2155,7 @@ int main(int argc, char **argv) {
     gtk_widget_set_valign(tcol, GTK_ALIGN_CENTER);
     app.lbl_header = gtk_label_new("Pictures");
     gtk_label_set_xalign(GTK_LABEL(app.lbl_header), 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(app.lbl_header), PANGO_ELLIPSIZE_END);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.lbl_header), "hg-title");
     app.lbl_subcount = gtk_label_new("0 items");
     gtk_label_set_xalign(GTK_LABEL(app.lbl_subcount), 0.0f);
@@ -1989,7 +2169,8 @@ int main(int argc, char **argv) {
 
     app.search_entry = gtk_search_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app.search_entry), "Search media...");
-    gtk_widget_set_size_request(app.search_entry, 118, -1);
+    gtk_entry_set_width_chars(GTK_ENTRY(app.search_entry), 10);
+    gtk_widget_set_size_request(app.search_entry, 110, -1);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.search_entry), "hg-search");
     g_signal_connect(app.search_entry, "search-changed", G_CALLBACK(on_search_changed), &app);
 
@@ -2029,10 +2210,10 @@ int main(int argc, char **argv) {
     app.lbl_sel_pill = gtk_label_new("0 selected");
     gtk_style_context_add_class(gtk_widget_get_style_context(app.lbl_sel_pill), "hg-sel-pill");
 
-    GtkWidget *sb_all = gtk_button_new_with_label("Select All");
-    gtk_widget_set_can_focus(sb_all, FALSE);
-    gtk_style_context_add_class(gtk_widget_get_style_context(sb_all), "hg-pill-btn");
-    g_signal_connect(sb_all, "clicked", G_CALLBACK(on_sel_all_btn), &app);
+    app.btn_sel_all = gtk_button_new_with_label("Select All");
+    gtk_widget_set_can_focus(app.btn_sel_all, FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_sel_all), "hg-pill-btn");
+    g_signal_connect(app.btn_sel_all, "clicked", G_CALLBACK(on_sel_all_btn), &app);
 
     app.btn_sel_deselect = gtk_button_new_with_label("Deselect All");
     gtk_widget_set_can_focus(app.btn_sel_deselect, FALSE);
@@ -2060,13 +2241,22 @@ int main(int argc, char **argv) {
     gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_sel_done), "hg-danger-btn");
     g_signal_connect(app.btn_sel_done, "clicked", G_CALLBACK(on_sel_done_btn), &app);
 
-    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.lbl_sel_pill,     FALSE, FALSE, 2);
-    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), sb_all,               FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_deselect, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_copy,     FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_cut,      FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_actions,  FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_done,     FALSE, FALSE, 0);
+    app.btn_sel_compact_more = gtk_button_new_from_icon_name("view-more-symbolic", GTK_ICON_SIZE_BUTTON);
+    gtk_button_set_relief(GTK_BUTTON(app.btn_sel_compact_more), GTK_RELIEF_NONE);
+    gtk_widget_set_can_focus(app.btn_sel_compact_more, FALSE);
+    gtk_widget_set_size_request(app.btn_sel_compact_more, 34, 34);
+    gtk_widget_set_tooltip_text(app.btn_sel_compact_more, "Selection Options");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_sel_compact_more), "hg-icon-btn");
+    g_signal_connect(app.btn_sel_compact_more, "clicked", G_CALLBACK(on_sel_compact_more_btn), &app);
+
+    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.lbl_sel_pill,         FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_all,          FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_deselect,     FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_copy,         FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_cut,          FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_actions,      FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_done,         FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.hdr_sel_box), app.btn_sel_compact_more, FALSE, FALSE, 0);
 
     gtk_box_pack_start(GTK_BOX(hdr), app.btn_menu,       FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(hdr), app.btn_back_album, FALSE, FALSE, 0);
@@ -2175,7 +2365,22 @@ int main(int argc, char **argv) {
     gtk_box_pack_end(GTK_BOX(app.viewer_hdr), vb_dir, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(app.viewer_hdr), vb_cp,  FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(app.viewer_hdr), app.btn_view_rot, FALSE, FALSE, 0);
-    gtk_box_pack_end(GTK_BOX(app.viewer_hdr), app.btn_view_fav, FALSE, FALSE, 0);
+    app.btn_view_edit = gtk_button_new_with_label("Edit");
+    gtk_widget_set_can_focus(app.btn_view_edit, FALSE);
+    gtk_widget_set_tooltip_text(app.btn_view_edit, "Pro Photo Editor (Crop, Filters, Adjust, Draw, Text)");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_view_edit), "hg-pill-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_view_edit), "hg-pill-active");
+    g_signal_connect(app.btn_view_edit, "clicked", G_CALLBACK(on_view_edit_btn), &app);
+
+    app.btn_view_ocr = gtk_button_new_with_label("OCR");
+    gtk_widget_set_can_focus(app.btn_view_ocr, FALSE);
+    gtk_widget_set_tooltip_text(app.btn_view_ocr, "Extract & Copy Text from Image");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app.btn_view_ocr), "hg-pill-btn");
+    g_signal_connect(app.btn_view_ocr, "clicked", G_CALLBACK(on_view_ocr_btn), &app);
+
+    gtk_box_pack_end(GTK_BOX(app.viewer_hdr), app.btn_view_fav,  FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(app.viewer_hdr), app.btn_view_ocr,  FALSE, FALSE, 2);
+    gtk_box_pack_end(GTK_BOX(app.viewer_hdr), app.btn_view_edit, FALSE, FALSE, 2);
 
     app.viewer_mode_stack = gtk_stack_new();
 
@@ -2220,6 +2425,8 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(app.viewer_box), app.viewer_mode_stack, TRUE, TRUE, 0);
     gtk_box_pack_end(GTK_BOX(app.viewer_box), app.filmstrip_sc, FALSE, FALSE, 0);
     gtk_stack_add_named(GTK_STACK(app.right_stack), app.viewer_box, "viewer");
+    GtkWidget *ed_page = hg_editor_build_ui(&app);
+    gtk_stack_add_named(GTK_STACK(app.right_stack), ed_page, "editor");
 
     gtk_box_pack_start(GTK_BOX(app.main_hbox), app.left_spacer, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(app.main_hbox), app.right_stack, TRUE, TRUE, 0);

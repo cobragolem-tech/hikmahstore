@@ -24,7 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER            "1.2.1"
+#define HG_VER            "1.3.0"
 #define HG_DEFAULT_ACCENT "#0078d7"
 #define HG_MAX_ITEMS      4096
 #define HG_MAX_ALBUMS     256
@@ -137,6 +137,86 @@ typedef struct {
     int track_count;
 } VideoPlayer;
 
+#define ED_MAX_STROKES 128
+#define ED_MAX_PTS     512
+#define ED_MAX_TEXTS   32
+
+typedef struct {
+    float x[ED_MAX_PTS];
+    float y[ED_MAX_PTS];
+    int count;
+    double r, g, b;
+    double size;
+    bool is_eraser;
+} EdStroke;
+
+typedef struct {
+    char text[256];
+    float x, y;
+    double font_size;
+    double r, g, b;
+    int style;
+    int align;
+} EdTextItem;
+
+typedef struct {
+    GtkWidget *root_box;
+    GtkWidget *canvas;
+    GtkWidget *tool_stack;
+    GtkWidget *tab_btns[5];
+    GtkWidget *filter_btns[9];
+    GtkWidget *adj_scales[11];
+    GtkWidget *adj_vals[11];
+    GtkWidget *scale_filter_str;
+    GtkWidget *btn_auto;
+    GtkWidget *txt_entry;
+    GtkWidget *scale_txt_sz;
+    GtkWidget *combo_txt_style;
+    GtkWidget *combo_txt_align;
+    GtkWidget *lbl_status;
+
+    char filepath[1024];
+    GdkPixbuf *orig_full;
+    GdkPixbuf *work_base;
+    GdkPixbuf *work_rendered;
+    bool active;
+    int active_tab;
+    bool ignore_ui;
+
+    int rot_deg;
+    bool flip_h;
+    bool flip_v;
+    double cx0, cy0, cx1, cy1;
+    int crop_aspect;
+    int crop_drag_mode;
+    double drag_sx, drag_sy;
+    double drag_cx0, drag_cy0, drag_cx1, drag_cy1;
+
+    int filter_id;
+    double filter_strength;
+    bool auto_enhance;
+    double adj[11];
+    guint render_tid;
+
+    EdStroke strokes[ED_MAX_STROKES];
+    int stroke_count;
+    bool drawing_now;
+    bool eraser_mode;
+    double pen_r, pen_g, pen_b;
+    double pen_size;
+
+    EdTextItem texts[ED_MAX_TEXTS];
+    int text_count;
+    int sel_text;
+    bool dragging_text;
+    double txt_r, txt_g, txt_b;
+    double txt_size;
+    int txt_style;
+    int txt_align;
+
+    double img_rx, img_ry, img_rw, img_rh;
+} PhotoEditor;
+
 typedef struct {
     GtkWidget *win;
     GtkWidget *overlay;
@@ -160,21 +240,21 @@ typedef struct {
     GtkWidget *lbl_subcount;
     GtkWidget *search_entry;
 
-    /* Inline Header Selection Controls (replaces Searchbar when selecting!) */
     GtkWidget *hdr_normal_box;
     GtkWidget *hdr_sel_box;
     GtkWidget *lbl_sel_pill;
+    GtkWidget *btn_sel_all;
     GtkWidget *btn_sel_deselect;
     GtkWidget *btn_sel_copy;
     GtkWidget *btn_sel_cut;
     GtkWidget *btn_sel_actions;
+    GtkWidget *btn_sel_compact_more;
     GtkWidget *btn_sel_done;
 
     GtkWidget *browse_scroll;
     GtkWidget *browse_event;
     GtkWidget *content_box;
 
-    /* Live Tile References (zero-rebuild 60fps drag-selection) */
     GtkWidget *tile_evbs[HG_MAX_RENDER];
     GtkWidget *tile_frames[HG_MAX_RENDER];
     GtkWidget *tile_washes[HG_MAX_RENDER];
@@ -185,6 +265,8 @@ typedef struct {
     GtkWidget *viewer_box;
     GtkWidget *viewer_hdr;
     GtkWidget *lbl_view_title;
+    GtkWidget *btn_view_edit;
+    GtkWidget *btn_view_ocr;
     GtkWidget *btn_view_info;
     GtkWidget *btn_view_fav;
     GtkWidget *img_view_fav;
@@ -198,14 +280,17 @@ typedef struct {
     GtkWidget *filmstrip_box;
 
     VideoPlayer vp;
+    PhotoEditor ed;
     GtkCssProvider *css_prov;
 
     NavSection nav;
     char active_album_dir[768];
     char active_album_name[256];
     bool is_wide;
+    bool is_compact_hdr;
     bool is_maximized;
     bool in_viewer;
+    bool in_editor;
     bool select_mode;
     int last_clicked_fpos;
     bool private_unlocked;
@@ -298,5 +383,11 @@ void hg_video_seek_rel(GalApp *app, double delta);
 void hg_video_toggle_fullscreen(GalApp *app);
 void hg_video_volume_delta(GalApp *app, double delta);
 void hg_video_set_boost_2x(GalApp *app, bool enable);
+
+GtkWidget *hg_editor_build_ui(GalApp *app);
+void hg_editor_open(GalApp *app, const char *filepath);
+void hg_editor_close(GalApp *app, bool saved, const char *saved_path);
+void hg_ocr_show_dialog(GalApp *app, const char *filepath);
+void hg_ui_on_editor_closed(GalApp *app, bool saved, const char *saved_path);
 
 #endif

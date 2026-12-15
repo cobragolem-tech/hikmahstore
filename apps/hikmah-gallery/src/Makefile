@@ -1,7 +1,7 @@
 CC      := gcc
 CFLAGS  := -O2 -Wall -Wextra -Wno-deprecated-declarations $(shell pkg-config --cflags gtk+-3.0)
 LDFLAGS := $(shell pkg-config --libs gtk+-3.0) -lm -lpthread
-SRCS    := hg_core.c hg_video.c hg_ui.c
+SRCS    := hg_core.c hg_video.c hg_editor.c hg_ui.c
 
 all: hikmah-gallery
 
