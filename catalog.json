@@ -25,8 +25,8 @@
       "description": "Quick Settings & Control Center for Hikmah OS 2.0",
       "package": "pool/hikmah-controlcenter_2.8.8_amd64.hik",
       "icon": "",
-      "size_bytes": 57272,
-      "sha256": "f99f30c96603fa723446a722a1ad4189adddc360d17061dccb73e093a365e19c"
+      "size_bytes": 57248,
+      "sha256": "72378d685dda36a08bd7127e08afdaa132e00b39f41bd58aea9aeace87a9be4b"
     },
     {
       "id": "hikmah-gallery",
