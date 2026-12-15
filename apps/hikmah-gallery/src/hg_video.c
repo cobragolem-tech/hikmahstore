@@ -609,9 +609,9 @@ GtkWidget *hg_video_build_ui(GalApp *app) {
     gtk_box_pack_start(GTK_BOX(srow), vp->seek_scale, TRUE, TRUE, 0);
     gtk_box_pack_end(GTK_BOX(srow), vp->lbl_tot, FALSE, FALSE, 0);
 
-    GtkWidget *crow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *crow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
 
-    GtkWidget *left_ctl = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *left_ctl = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     GtkWidget *b_rew = gtk_button_new_with_label("-10s");
     gtk_widget_set_can_focus(b_rew, FALSE);
     gtk_style_context_add_class(gtk_widget_get_style_context(b_rew), "hg-pill-btn");
@@ -635,14 +635,14 @@ GtkWidget *hg_video_build_ui(GalApp *app) {
     gtk_box_pack_start(GTK_BOX(left_ctl), vp->btn_play, FALSE, FALSE, 2);
     gtk_box_pack_start(GTK_BOX(left_ctl), b_fwd, FALSE, FALSE, 0);
 
-    GtkWidget *mid_ctl = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *mid_ctl = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     vp->btn_audio = gtk_button_new_with_label("Audio");
     gtk_widget_set_can_focus(vp->btn_audio, FALSE);
     gtk_widget_set_tooltip_text(vp->btn_audio, "Switch Audio Track");
     gtk_style_context_add_class(gtk_widget_get_style_context(vp->btn_audio), "hg-pill-btn");
     g_signal_connect(vp->btn_audio, "clicked", G_CALLBACK(on_vp_audio_btn), app);
 
-    vp->btn_sub = gtk_button_new_with_label("CC Subtitles");
+    vp->btn_sub = gtk_button_new_with_label("CC");
     gtk_widget_set_can_focus(vp->btn_sub, FALSE);
     gtk_widget_set_tooltip_text(vp->btn_sub, "Select or Load Subtitles (.srt)");
     gtk_style_context_add_class(gtk_widget_get_style_context(vp->btn_sub), "hg-pill-btn");
@@ -669,7 +669,7 @@ GtkWidget *hg_video_build_ui(GalApp *app) {
 
     vp->vol_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.0, 100.0, 2.0);
     gtk_scale_set_draw_value(GTK_SCALE(vp->vol_scale), FALSE);
-    gtk_widget_set_size_request(vp->vol_scale, 84, -1);
+    gtk_widget_set_size_request(vp->vol_scale, 62, -1);
     gtk_range_set_value(GTK_RANGE(vp->vol_scale), 100.0);
     gtk_style_context_add_class(gtk_widget_get_style_context(vp->vol_scale), "hg-vid-seek");
     g_signal_connect(vp->vol_scale, "change-value", G_CALLBACK(on_vp_vol_change), app);
@@ -690,7 +690,13 @@ GtkWidget *hg_video_build_ui(GalApp *app) {
     gtk_box_pack_end(GTK_BOX(crow),   right_ctl, FALSE, FALSE, 0);
 
     gtk_box_pack_start(GTK_BOX(dock), srow, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(dock), crow, FALSE, FALSE, 0);
+    GtkWidget *crow_sc = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(crow_sc), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(crow_sc), FALSE);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(crow_sc), TRUE);
+    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(crow_sc), 120);
+    gtk_container_add(GTK_CONTAINER(crow_sc), crow);
+    gtk_box_pack_start(GTK_BOX(dock), crow_sc, FALSE, FALSE, 0);
 
     gtk_box_pack_start(GTK_BOX(vp->root_box), vp->fs_top_revealer, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(vp->root_box), vp->video_stage, TRUE, TRUE, 0);

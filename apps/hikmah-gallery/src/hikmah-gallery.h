@@ -24,7 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER            "1.3.1"
+#define HG_VER            "1.3.2"
 #define HG_DEFAULT_ACCENT "#0078d7"
 #define HG_MAX_ITEMS      4096
 #define HG_MAX_ALBUMS     256
@@ -161,7 +161,12 @@ typedef struct {
 
 typedef struct {
     GtkWidget *root_box;
+    GtkWidget *body_box;
+    GtkWidget *canvas_wrap;
+    GtkWidget *panel_box;
     GtkWidget *canvas;
+    GtkWidget *lbl_ed_zoom;
+    GtkWidget *btn_pan_mode;
     GtkWidget *tool_stack;
     GtkWidget *tab_btns[5];
     GtkWidget *asp_btns[6];
@@ -225,6 +230,15 @@ typedef struct {
     int txt_align;
 
     double img_rx, img_ry, img_rw, img_rh;
+    double zoom;
+    double pan_x, pan_y;
+    double pan_sx, pan_sy, pan_ox, pan_oy;
+    bool pan_mode;
+    bool panning_now;
+    bool hover_in_canvas;
+    double hover_x, hover_y;
+    bool is_stacked;
+    bool layout_init;
 } PhotoEditor;
 
 typedef struct {
@@ -398,6 +412,7 @@ void hg_video_set_boost_2x(GalApp *app, bool enable);
 
 GtkWidget *hg_editor_build_ui(GalApp *app);
 void hg_editor_open(GalApp *app, const char *filepath);
+void hg_editor_update_layout(GalApp *app, int win_w);
 void hg_editor_close(GalApp *app, bool saved, const char *saved_path);
 void hg_ocr_show_dialog(GalApp *app, const char *filepath);
 void hg_ui_on_editor_closed(GalApp *app, bool saved, const char *saved_path);

@@ -22,6 +22,8 @@ static inline uint8_t to_u8(double v) {
     return (uint8_t)(i < 0 ? 0 : (i > 255 ? 255 : i));
 }
 
+static void ed_sync_ui_widgets(PhotoEditor *ed);
+
 static GdkPixbuf *ed_apply_transform(GdkPixbuf *src, int rot_deg, bool flip_h, bool flip_v) {
     if (!src) return NULL;
     GdkPixbuf *cur = g_object_ref(src);
@@ -161,13 +163,42 @@ static GdkPixbuf *ed_process_pixels(const PhotoEditor *ed, GdkPixbuf *base) {
     return out;
 }
 
+static void ed_compute_text_box(cairo_t *cr, const EdTextItem *ti, double ox, double oy, double ow, double oh,
+                                double *out_tx, double *out_ty, double *out_w, double *out_h) {
+    double fpx = fmax(12.0, ti->font_size * (oh / 700.0));
+    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, (ti->style == 0) ? CAIRO_FONT_WEIGHT_NORMAL : CAIRO_FONT_WEIGHT_BOLD);
+    cairo_set_font_size(cr, fpx);
+    cairo_text_extents_t ext;
+    cairo_text_extents(cr, ti->text, &ext);
+
+    double tx = ox + ti->x * ow;
+    double ty = oy + ti->y * oh;
+    if (ti->align == 1)      tx -= ext.width * 0.5;
+    else if (ti->align == 2) tx -= ext.width;
+
+    if (tx < ox + 8.0) tx = ox + 8.0;
+    if (tx + ext.width > ox + ow - 8.0) tx = fmax(ox + 8.0, ox + ow - 8.0 - ext.width);
+    if (ty - ext.height < oy + 8.0) ty = oy + 8.0 + ext.height;
+    if (ty > oy + oh - 8.0) ty = oy + oh - 8.0;
+
+    *out_tx = tx; *out_ty = ty; *out_w = ext.width; *out_h = ext.height;
+}
+
 static void ed_draw_overlays(cairo_t *cr, const PhotoEditor *ed, double ox, double oy, double ow, double oh, bool show_sel) {
+    cairo_save(cr);
+    cairo_rectangle(cr, ox, oy, ow, oh);
+    cairo_clip(cr);
+
     if (ed->stroke_count > 0 && ow > 4.0 && oh > 4.0) {
-        cairo_surface_t *ov = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)ceil(ow), (int)ceil(oh));
+        int sw = (int)ceil(ow), sh = (int)ceil(oh);
+        if (sw > 4096) sw = 4096;
+        if (sh > 4096) sh = 4096;
+        double sx = (double)sw / ow, sy = (double)sh / oh;
+        cairo_surface_t *ov = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, sw, sh);
         cairo_t *ocr = cairo_create(ov);
         cairo_set_line_cap(ocr, CAIRO_LINE_CAP_ROUND);
         cairo_set_line_join(ocr, CAIRO_LINE_JOIN_ROUND);
-        double sref = fmin(ow, oh) / 600.0;
+        double sref = fmin((double)sw, (double)sh) / 600.0;
         for (int i = 0; i < ed->stroke_count; i++) {
             const EdStroke *st = &ed->strokes[i];
             if (st->count <= 0) continue;
@@ -179,14 +210,16 @@ static void ed_draw_overlays(cairo_t *cr, const PhotoEditor *ed, double ox, doub
                 cairo_set_source_rgb(ocr, st->r, st->g, st->b);
                 cairo_set_line_width(ocr, fmax(1.5, st->size * sref));
             }
-            cairo_move_to(ocr, st->x[0] * ow, st->y[0] * oh);
-            if (st->count == 1) cairo_line_to(ocr, st->x[0] * ow + 0.5, st->y[0] * oh + 0.5);
-            else for (int k = 1; k < st->count; k++) cairo_line_to(ocr, st->x[k] * ow, st->y[k] * oh);
+            cairo_move_to(ocr, st->x[0] * sw, st->y[0] * sh);
+            if (st->count == 1) cairo_line_to(ocr, st->x[0] * sw + 0.5, st->y[0] * sh + 0.5);
+            else for (int k = 1; k < st->count; k++) cairo_line_to(ocr, st->x[k] * sw, st->y[k] * sh);
             cairo_stroke(ocr);
         }
         cairo_destroy(ocr);
         cairo_save(cr);
-        cairo_set_source_surface(cr, ov, ox, oy);
+        cairo_translate(cr, ox, oy);
+        cairo_scale(cr, 1.0 / sx, 1.0 / sy);
+        cairo_set_source_surface(cr, ov, 0, 0);
         cairo_paint(cr);
         cairo_restore(cr);
         cairo_surface_destroy(ov);
@@ -196,18 +229,13 @@ static void ed_draw_overlays(cairo_t *cr, const PhotoEditor *ed, double ox, doub
         const EdTextItem *ti = &ed->texts[i];
         if (!ti->text[0]) continue;
         double fpx = fmax(12.0, ti->font_size * (oh / 700.0));
+        double tx = 0, ty = 0, tw = 0, th = 0;
         cairo_save(cr);
-        cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, (ti->style == 0) ? CAIRO_FONT_WEIGHT_NORMAL : CAIRO_FONT_WEIGHT_BOLD);
-        cairo_set_font_size(cr, fpx);
-        cairo_text_extents_t ext;
-        cairo_text_extents(cr, ti->text, &ext);
-        double tx = ox + ti->x * ow, ty = oy + ti->y * oh;
-        if (ti->align == 1) tx -= ext.width * 0.5;
-        else if (ti->align == 2) tx -= ext.width;
+        ed_compute_text_box(cr, ti, ox, oy, ow, oh, &tx, &ty, &tw, &th);
 
         if (ti->style == 2) {
             cairo_set_source_rgba(cr, 0.05, 0.06, 0.09, 0.78);
-            cairo_rectangle(cr, tx - 10, ty - ext.height - 8, ext.width + 20, ext.height + 16);
+            cairo_rectangle(cr, tx - 10, ty - th - 8, tw + 20, th + 16);
             cairo_fill(cr);
         } else if (ti->style == 1) {
             cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.72);
@@ -227,18 +255,20 @@ static void ed_draw_overlays(cairo_t *cr, const PhotoEditor *ed, double ox, doub
         if (show_sel && ed->active_tab == 4 && i == ed->sel_text) {
             cairo_set_source_rgba(cr, 0.25, 0.65, 1.0, 0.92);
             cairo_set_line_width(cr, 1.5);
-            cairo_rectangle(cr, tx - 6, ty - ext.height - 6, ext.width + 12, ext.height + 12);
+            cairo_rectangle(cr, tx - 6, ty - th - 6, tw + 12, th + 12);
             cairo_stroke(cr);
         }
         cairo_restore(cr);
     }
+
+    cairo_restore(cr);
 }
 
 static void ed_rebuild_work_base(PhotoEditor *ed) {
     if (ed->work_base) { g_object_unref(ed->work_base); ed->work_base = NULL; }
     if (!ed->orig_full) return;
     int fw = gdk_pixbuf_get_width(ed->orig_full), fh = gdk_pixbuf_get_height(ed->orig_full);
-    double sc = fmin(1.0, 1024.0 / (double)(fw > fh ? fw : fh));
+    double sc = fmin(1.0, 1280.0 / (double)(fw > fh ? fw : fh));
     GdkPixbuf *scaled = (sc < 0.999)
         ? gdk_pixbuf_scale_simple(ed->orig_full, (int)(fw * sc), (int)(fh * sc), GDK_INTERP_BILINEAR)
         : g_object_ref(ed->orig_full);
@@ -265,6 +295,57 @@ static void ed_schedule_render(GalApp *app) {
     app->ed.render_tid = g_timeout_add(35, on_ed_render_idle, app);
 }
 
+static void ed_set_zoom(PhotoEditor *ed, double nz) {
+    if (nz < 0.5) nz = 0.5;
+    if (nz > 8.0) nz = 8.0;
+    ed->zoom = nz;
+    if (nz <= 1.001) { ed->pan_x = 0.0; ed->pan_y = 0.0; }
+    if (ed->lbl_ed_zoom) {
+        char zb[24];
+        snprintf(zb, sizeof(zb), "%d%%", (int)(ed->zoom * 100.0 + 0.5));
+        gtk_label_set_text(GTK_LABEL(ed->lbl_ed_zoom), zb);
+    }
+    if (ed->canvas) gtk_widget_queue_draw(ed->canvas);
+}
+
+static void on_ed_zoom_out(GtkButton *b, gpointer d) { (void)b; PhotoEditor *e = &((GalApp *)d)->ed; ed_set_zoom(e, e->zoom / 1.25); }
+static void on_ed_zoom_in(GtkButton *b, gpointer d)  { (void)b; PhotoEditor *e = &((GalApp *)d)->ed; ed_set_zoom(e, e->zoom * 1.25); }
+static void on_ed_zoom_fit(GtkButton *b, gpointer d) { (void)b; PhotoEditor *e = &((GalApp *)d)->ed; e->pan_x = 0.0; e->pan_y = 0.0; ed_set_zoom(e, 1.0); }
+static void on_ed_pan_toggle(GtkButton *b, gpointer d) {
+    (void)b;
+    PhotoEditor *e = &((GalApp *)d)->ed;
+    e->pan_mode = !e->pan_mode;
+    ed_sync_ui_widgets(e);
+}
+
+void hg_editor_update_layout(GalApp *app, int win_w) {
+    PhotoEditor *ed = &app->ed;
+    if (!ed->body_box || !ed->panel_box || win_w <= 0) return;
+    bool stacked = (win_w < 760);
+    if (stacked == ed->is_stacked && ed->layout_init) return;
+    ed->is_stacked = stacked;
+    ed->layout_init = true;
+
+    if (stacked) {
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(ed->body_box), GTK_ORIENTATION_VERTICAL);
+        gtk_widget_set_size_request(ed->panel_box, -1, 250);
+        gtk_widget_set_hexpand(ed->panel_box, TRUE);
+        gtk_widget_set_vexpand(ed->panel_box, FALSE);
+        gtk_widget_set_size_request(ed->canvas_wrap, -1, 220);
+        gtk_style_context_remove_class(gtk_widget_get_style_context(ed->panel_box), "hg-ed-panel");
+        gtk_style_context_add_class(gtk_widget_get_style_context(ed->panel_box), "hg-ed-panel-bottom");
+    } else {
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(ed->body_box), GTK_ORIENTATION_HORIZONTAL);
+        gtk_widget_set_size_request(ed->panel_box, 304, -1);
+        gtk_widget_set_hexpand(ed->panel_box, FALSE);
+        gtk_widget_set_vexpand(ed->panel_box, TRUE);
+        gtk_widget_set_size_request(ed->canvas_wrap, 260, -1);
+        gtk_style_context_remove_class(gtk_widget_get_style_context(ed->panel_box), "hg-ed-panel-bottom");
+        gtk_style_context_add_class(gtk_widget_get_style_context(ed->panel_box), "hg-ed-panel");
+    }
+    gtk_widget_queue_resize(ed->body_box);
+}
+
 static gboolean on_ed_canvas_draw(GtkWidget *w, cairo_t *cr, gpointer data) {
     PhotoEditor *ed = &((GalApp *)data)->ed;
     int aw = gtk_widget_get_allocated_width(w), ah = gtk_widget_get_allocated_height(w);
@@ -275,8 +356,13 @@ static gboolean on_ed_canvas_draw(GtkWidget *w, cairo_t *cr, gpointer data) {
     GdkPixbuf *pb = ed->work_rendered ? ed->work_rendered : ed->work_base;
     if (!pb) return FALSE;
     int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb);
-    double s = fmin((double)(aw - 32) / (double)pw, (double)(ah - 32) / (double)ph);
-    double dw = pw * s, dh = ph * s, dx = (aw - dw) * 0.5, dy = (ah - dh) * 0.5;
+    double fit_s = fmin((double)(aw - 28) / (double)pw, (double)(ah - 28) / (double)ph);
+    if (fit_s <= 0.01) fit_s = 0.01;
+    double z = (ed->zoom >= 0.5) ? ed->zoom : 1.0;
+    double s = fit_s * z;
+    double dw = pw * s, dh = ph * s;
+    double dx = (aw - dw) * 0.5 + ed->pan_x;
+    double dy = (ah - dh) * 0.5 + ed->pan_y;
     ed->img_rx = dx; ed->img_ry = dy; ed->img_rw = dw; ed->img_rh = dh;
 
     cairo_save(cr);
@@ -322,14 +408,51 @@ static gboolean on_ed_canvas_draw(GtkWidget *w, cairo_t *cr, gpointer data) {
             }
         }
     }
+
+    if (ed->active_tab == 3 && !ed->pan_mode && ed->hover_in_canvas) {
+        double rad = fmax(2.0, ed->pen_size * (ed->eraser_mode ? 1.4 : 1.0) * (fmin(dw, dh) / 600.0) * 0.5);
+        cairo_save(cr);
+        cairo_arc(cr, ed->hover_x, ed->hover_y, rad, 0, 2 * M_PI);
+        if (ed->eraser_mode) cairo_set_source_rgba(cr, 1.0, 0.38, 0.38, 0.90);
+        else                 cairo_set_source_rgba(cr, ed->pen_r, ed->pen_g, ed->pen_b, 0.92);
+        cairo_set_line_width(cr, 1.8);
+        cairo_stroke(cr);
+        cairo_restore(cr);
+    }
+    return FALSE;
+}
+
+static gboolean on_ed_canvas_scroll(GtkWidget *w, GdkEventScroll *ev, gpointer data) {
+    (void)w;
+    PhotoEditor *ed = &((GalApp *)data)->ed;
+    if (ev->direction == GDK_SCROLL_UP || (ev->direction == GDK_SCROLL_SMOOTH && ev->delta_y < 0)) {
+        ed_set_zoom(ed, ed->zoom * 1.18);
+        return TRUE;
+    }
+    if (ev->direction == GDK_SCROLL_DOWN || (ev->direction == GDK_SCROLL_SMOOTH && ev->delta_y > 0)) {
+        ed_set_zoom(ed, ed->zoom / 1.18);
+        return TRUE;
+    }
     return FALSE;
 }
 
 static gboolean on_ed_canvas_press(GtkWidget *w, GdkEventButton *ev, gpointer data) {
     (void)w;
-    if (ev->button != 1) return FALSE;
-    PhotoEditor *ed = &((GalApp *)data)->ed;
+    GalApp *app = (GalApp *)data;
+    PhotoEditor *ed = &app->ed;
+    if (app->win) gtk_window_set_focus(GTK_WINDOW(app->win), NULL);
     if (ed->img_rw < 10.0 || ed->img_rh < 10.0) return FALSE;
+
+    bool want_pan = (ev->button == 2 || ev->button == 3)
+                 || (ev->button == 1 && (ed->pan_mode || ed->active_tab == 1 || ed->active_tab == 2));
+    if (want_pan) {
+        ed->panning_now = true;
+        ed->pan_sx = ev->x; ed->pan_sy = ev->y;
+        ed->pan_ox = ed->pan_x; ed->pan_oy = ed->pan_y;
+        return TRUE;
+    }
+
+    if (ev->button != 1) return FALSE;
     double nx = clamp01((ev->x - ed->img_rx) / ed->img_rw), ny = clamp01((ev->y - ed->img_ry) / ed->img_rh);
 
     if (ed->active_tab == 0) {
@@ -357,11 +480,19 @@ static gboolean on_ed_canvas_press(GtkWidget *w, GdkEventButton *ev, gpointer da
         return TRUE;
     }
     if (ed->active_tab == 4 && ed->text_count > 0) {
-        int best = -1; double bd = 0.14;
+        cairo_surface_t *tmp_s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 4, 4);
+        cairo_t *tmp_cr = cairo_create(tmp_s);
+        int best = -1;
         for (int i = ed->text_count - 1; i >= 0; i--) {
-            double d = hypot(nx - ed->texts[i].x, ny - ed->texts[i].y);
-            if (d < bd) { bd = d; best = i; }
+            double tx = 0, ty = 0, tw = 0, th = 0;
+            ed_compute_text_box(tmp_cr, &ed->texts[i], ed->img_rx, ed->img_ry, ed->img_rw, ed->img_rh, &tx, &ty, &tw, &th);
+            if (ev->x >= tx - 14.0 && ev->x <= tx + tw + 14.0 && ev->y >= ty - th - 14.0 && ev->y <= ty + 14.0) {
+                best = i; break;
+            }
         }
+        cairo_destroy(tmp_cr);
+        cairo_surface_destroy(tmp_s);
+
         if (best >= 0) {
             ed->sel_text = best; ed->dragging_text = true; ed->ignore_ui = true;
             gtk_entry_set_text(GTK_ENTRY(ed->txt_entry), ed->texts[best].text);
@@ -379,6 +510,15 @@ static gboolean on_ed_canvas_press(GtkWidget *w, GdkEventButton *ev, gpointer da
 static gboolean on_ed_canvas_motion(GtkWidget *w, GdkEventMotion *ev, gpointer data) {
     (void)w;
     PhotoEditor *ed = &((GalApp *)data)->ed;
+    ed->hover_in_canvas = true;
+    ed->hover_x = ev->x; ed->hover_y = ev->y;
+
+    if (ed->panning_now) {
+        ed->pan_x = ed->pan_ox + (ev->x - ed->pan_sx);
+        ed->pan_y = ed->pan_oy + (ev->y - ed->pan_sy);
+        gtk_widget_queue_draw(ed->canvas);
+        return TRUE;
+    }
     if (ed->img_rw < 10.0 || ed->img_rh < 10.0) return FALSE;
     double nx = clamp01((ev->x - ed->img_rx) / ed->img_rw), ny = clamp01((ev->y - ed->img_ry) / ed->img_rh);
 
@@ -399,7 +539,8 @@ static gboolean on_ed_canvas_motion(GtkWidget *w, GdkEventMotion *ev, gpointer d
     }
     if (ed->active_tab == 3 && ed->drawing_now && ed->stroke_count > 0) {
         EdStroke *st = &ed->strokes[ed->stroke_count - 1];
-        if (st->count < ED_MAX_PTS) { st->x[st->count] = (float)nx; st->y[st->count] = (float)ny; st->count++; gtk_widget_queue_draw(ed->canvas); }
+        if (st->count < ED_MAX_PTS) { st->x[st->count] = (float)nx; st->y[st->count] = (float)ny; st->count++; }
+        gtk_widget_queue_draw(ed->canvas);
         return TRUE;
     }
     if (ed->active_tab == 4 && ed->dragging_text && ed->sel_text >= 0 && ed->sel_text < ed->text_count) {
@@ -407,13 +548,22 @@ static gboolean on_ed_canvas_motion(GtkWidget *w, GdkEventMotion *ev, gpointer d
         gtk_widget_queue_draw(ed->canvas);
         return TRUE;
     }
+    if (ed->active_tab == 3 && !ed->pan_mode) gtk_widget_queue_draw(ed->canvas);
+    return FALSE;
+}
+
+static gboolean on_ed_canvas_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer data) {
+    (void)w; (void)ev;
+    PhotoEditor *ed = &((GalApp *)data)->ed;
+    ed->hover_in_canvas = false;
+    gtk_widget_queue_draw(ed->canvas);
     return FALSE;
 }
 
 static gboolean on_ed_canvas_release(GtkWidget *w, GdkEventButton *ev, gpointer data) {
     (void)w; (void)ev;
     PhotoEditor *ed = &((GalApp *)data)->ed;
-    ed->crop_drag_mode = 0; ed->drawing_now = false; ed->dragging_text = false;
+    ed->panning_now = false; ed->crop_drag_mode = 0; ed->drawing_now = false; ed->dragging_text = false;
     return FALSE;
 }
 
@@ -515,6 +665,11 @@ static void ed_sync_ui_widgets(PhotoEditor *ed) {
         if (ed->auto_enhance) gtk_style_context_add_class(sc, "hg-pill-active");
         else                  gtk_style_context_remove_class(sc, "hg-pill-active");
     }
+    if (ed->btn_pan_mode) {
+        GtkStyleContext *sc = gtk_widget_get_style_context(ed->btn_pan_mode);
+        if (ed->pan_mode) gtk_style_context_add_class(sc, "hg-pill-active");
+        else              gtk_style_context_remove_class(sc, "hg-pill-active");
+    }
     for (int i = 0; i < 6; i++) {
         if (!ed->asp_btns[i]) continue;
         GtkStyleContext *sc = gtk_widget_get_style_context(ed->asp_btns[i]);
@@ -542,18 +697,14 @@ static void ed_sync_ui_widgets(PhotoEditor *ed) {
     if (ed->btn_pen && ed->btn_eraser) {
         GtkStyleContext *sp = gtk_widget_get_style_context(ed->btn_pen);
         GtkStyleContext *se = gtk_widget_get_style_context(ed->btn_eraser);
-        if (!ed->eraser_mode) {
-            gtk_style_context_add_class(sp, "hg-pill-active");
-            gtk_style_context_remove_class(se, "hg-pill-active");
-        } else {
-            gtk_style_context_remove_class(sp, "hg-pill-active");
-            gtk_style_context_add_class(se, "hg-pill-active");
-        }
+        if (!ed->eraser_mode) { gtk_style_context_add_class(sp, "hg-pill-active"); gtk_style_context_remove_class(se, "hg-pill-active"); }
+        else                  { gtk_style_context_remove_class(sp, "hg-pill-active"); gtk_style_context_add_class(se, "hg-pill-active"); }
     }
     ed_sync_swatch_row(ed->pen_swatches, ed->pen_col_idx);
     ed_sync_swatch_row(ed->txt_swatches, ed->txt_col_idx);
     if (ed->lbl_pen_sz) { char b[32]; snprintf(b, sizeof(b), "Brush Size (%d px)", (int)(ed->pen_size + 0.5)); gtk_label_set_text(GTK_LABEL(ed->lbl_pen_sz), b); }
     if (ed->lbl_txt_sz) { char b[32]; snprintf(b, sizeof(b), "Text Size (%d px)",  (int)(ed->txt_size + 0.5)); gtk_label_set_text(GTK_LABEL(ed->lbl_txt_sz), b); }
+    if (ed->lbl_ed_zoom) { char b[24]; snprintf(b, sizeof(b), "%d%%", (int)(ed->zoom * 100.0 + 0.5)); gtk_label_set_text(GTK_LABEL(ed->lbl_ed_zoom), b); }
     ed->ignore_ui = false;
 }
 
@@ -561,6 +712,7 @@ static void on_ed_tab_btn(GtkButton *b, gpointer data) {
     GalApp *app = (GalApp *)data;
     int t = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "tab-id"));
     app->ed.active_tab = t;
+    app->ed.pan_mode = false;
     const char *names[5] = { "crop", "filter", "adjust", "scribble", "text" };
     gtk_stack_set_visible_child_name(GTK_STACK(app->ed.tool_stack), names[t]);
     for (int i = 0; i < 5; i++) {
@@ -568,6 +720,7 @@ static void on_ed_tab_btn(GtkButton *b, gpointer data) {
         if (i == t) gtk_style_context_add_class(sc, "hg-pill-active");
         else        gtk_style_context_remove_class(sc, "hg-pill-active");
     }
+    ed_sync_ui_widgets(&app->ed);
     gtk_widget_queue_draw(app->ed.canvas);
 }
 
@@ -606,9 +759,15 @@ static void on_ed_adj_changed(GtkRange *r, gpointer d) {
     ed_schedule_render(a);
 }
 
-static void on_ed_pen_color(GtkButton *b, gpointer d) { PhotoEditor *e = &((GalApp *)d)->ed; int ci = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "col-id")); e->pen_col_idx = ci; e->pen_r = ED_SWATCHES[ci][0]; e->pen_g = ED_SWATCHES[ci][1]; e->pen_b = ED_SWATCHES[ci][2]; e->eraser_mode = false; ed_sync_ui_widgets(e); }
+static gboolean on_ed_adj_dblclick(GtkWidget *w, GdkEventButton *ev, gpointer d) {
+    (void)d;
+    if (ev->type == GDK_2BUTTON_PRESS && ev->button == 1) { gtk_range_set_value(GTK_RANGE(w), 0.0); return TRUE; }
+    return FALSE;
+}
+
+static void on_ed_pen_color(GtkButton *b, gpointer d) { PhotoEditor *e = &((GalApp *)d)->ed; int ci = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "col-id")); e->pen_col_idx = ci; e->pen_r = ED_SWATCHES[ci][0]; e->pen_g = ED_SWATCHES[ci][1]; e->pen_b = ED_SWATCHES[ci][2]; e->eraser_mode = false; e->pan_mode = false; ed_sync_ui_widgets(e); }
 static void on_ed_pen_size(GtkRange *r, gpointer d)   { PhotoEditor *e = &((GalApp *)d)->ed; e->pen_size = gtk_range_get_value(r); if (e->lbl_pen_sz) { char b[32]; snprintf(b, sizeof(b), "Brush Size (%d px)", (int)(e->pen_size + 0.5)); gtk_label_set_text(GTK_LABEL(e->lbl_pen_sz), b); } }
-static void on_ed_pen_mode(GtkButton *b, gpointer d)  { PhotoEditor *e = &((GalApp *)d)->ed; e->eraser_mode = (GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "is-er")) != 0); ed_sync_ui_widgets(e); }
+static void on_ed_pen_mode(GtkButton *b, gpointer d)  { PhotoEditor *e = &((GalApp *)d)->ed; e->eraser_mode = (GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "is-er")) != 0); e->pan_mode = false; ed_sync_ui_widgets(e); }
 static void on_ed_undo_stroke(GtkButton *b, gpointer d) { (void)b; PhotoEditor *e = &((GalApp *)d)->ed; if (e->stroke_count > 0) { e->stroke_count--; gtk_widget_queue_draw(e->canvas); } }
 static void on_ed_clear_stroke(GtkButton *b, gpointer d){ (void)b; PhotoEditor *e = &((GalApp *)d)->ed; e->stroke_count = 0; gtk_widget_queue_draw(e->canvas); }
 
@@ -621,6 +780,8 @@ static void on_ed_txt_add(GtkButton *b, gpointer d) {
     ti->x = 0.5f; ti->y = 0.5f; ti->font_size = ed->txt_size;
     ti->r = ed->txt_r; ti->g = ed->txt_g; ti->b = ed->txt_b; ti->style = ed->txt_style; ti->align = ed->txt_align;
     ed->sel_text = ed->text_count++;
+    ed->pan_mode = false;
+    ed_sync_ui_widgets(ed);
     gtk_widget_queue_draw(ed->canvas);
 }
 static void on_ed_txt_del(GtkButton *b, gpointer d) {
@@ -637,7 +798,8 @@ static void on_ed_txt_changed(GtkEditable *e, gpointer d) {
     gtk_widget_queue_draw(ed->canvas);
 }
 static void on_ed_txt_sz(GtkRange *r, gpointer d) {
-    PhotoEditor *ed = &((GalApp *)d)->ed; ed->txt_size = gtk_range_get_value(r); if (ed->lbl_txt_sz) { char b[32]; snprintf(b, sizeof(b), "Text Size (%d px)", (int)(ed->txt_size + 0.5)); gtk_label_set_text(GTK_LABEL(ed->lbl_txt_sz), b); }
+    PhotoEditor *ed = &((GalApp *)d)->ed; ed->txt_size = gtk_range_get_value(r);
+    if (ed->lbl_txt_sz) { char b[32]; snprintf(b, sizeof(b), "Text Size (%d px)", (int)(ed->txt_size + 0.5)); gtk_label_set_text(GTK_LABEL(ed->lbl_txt_sz), b); }
     if (!ed->ignore_ui && ed->sel_text >= 0 && ed->sel_text < ed->text_count) { ed->texts[ed->sel_text].font_size = ed->txt_size; gtk_widget_queue_draw(ed->canvas); }
 }
 static void on_ed_txt_style(GtkComboBox *cb, gpointer d) {
@@ -650,12 +812,14 @@ static void on_ed_txt_align(GtkComboBox *cb, gpointer d) {
 }
 static void on_ed_txt_color(GtkButton *b, gpointer d) {
     PhotoEditor *ed = &((GalApp *)d)->ed; int ci = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "col-id"));
-    ed->txt_col_idx = ci; ed->txt_r = ED_SWATCHES[ci][0]; ed->txt_g = ED_SWATCHES[ci][1]; ed->txt_b = ED_SWATCHES[ci][2]; ed_sync_ui_widgets(ed);
+    ed->txt_col_idx = ci; ed->txt_r = ED_SWATCHES[ci][0]; ed->txt_g = ED_SWATCHES[ci][1]; ed->txt_b = ED_SWATCHES[ci][2];
     if (ed->sel_text >= 0 && ed->sel_text < ed->text_count) { ed->texts[ed->sel_text].r = ed->txt_r; ed->texts[ed->sel_text].g = ed->txt_g; ed->texts[ed->sel_text].b = ed->txt_b; gtk_widget_queue_draw(ed->canvas); }
+    ed_sync_ui_widgets(ed);
 }
 static void on_ed_reset_all(GtkButton *b, gpointer d) {
     (void)b; GalApp *a = (GalApp *)d; PhotoEditor *ed = &a->ed;
-    ed->rot_deg = 0; ed->flip_h = false; ed->flip_v = false; ed->crop_aspect = 0; ed->eraser_mode = false; ed->cx0 = 0; ed->cy0 = 0; ed->cx1 = 1; ed->cy1 = 1;
+    ed->rot_deg = 0; ed->flip_h = false; ed->flip_v = false; ed->crop_aspect = 0; ed->eraser_mode = false; ed->pan_mode = false;
+    ed->cx0 = 0; ed->cy0 = 0; ed->cx1 = 1; ed->cy1 = 1; ed->zoom = 1.0; ed->pan_x = 0.0; ed->pan_y = 0.0;
     ed->filter_id = 0; ed->filter_strength = 1.0; ed->auto_enhance = false; memset(ed->adj, 0, sizeof(ed->adj));
     ed->stroke_count = 0; ed->text_count = 0; ed->sel_text = -1;
     ed_rebuild_work_base(ed); ed_sync_ui_widgets(ed); ed_render_now(a);
@@ -663,7 +827,7 @@ static void on_ed_reset_all(GtkButton *b, gpointer d) {
 static void on_ed_cancel(GtkButton *b, gpointer d) { (void)b; hg_editor_close((GalApp *)d, false, NULL); }
 
 static GtkWidget *make_swatch_row(GCallback cb, GalApp *app, GtkWidget **out_btns) {
-    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
     for (int i = 0; i < 8; i++) {
         GtkWidget *btn = gtk_button_new();
         gtk_widget_set_size_request(btn, 28, 28);
@@ -679,53 +843,119 @@ static GtkWidget *make_swatch_row(GCallback cb, GalApp *app, GtkWidget **out_btn
 GtkWidget *hg_editor_build_ui(GalApp *app) {
     PhotoEditor *ed = &app->ed;
     memset(ed, 0, sizeof(*ed));
-    ed->cx1 = 1.0; ed->cy1 = 1.0; ed->filter_strength = 1.0;
+    ed->cx1 = 1.0; ed->cy1 = 1.0; ed->filter_strength = 1.0; ed->zoom = 1.0;
     ed->pen_col_idx = 2; ed->pen_r = ED_SWATCHES[2][0]; ed->pen_g = ED_SWATCHES[2][1]; ed->pen_b = ED_SWATCHES[2][2]; ed->pen_size = 8.0;
-    ed->txt_col_idx = 0; ed->txt_r = ED_SWATCHES[0][0]; ed->txt_g = ED_SWATCHES[0][1]; ed->txt_b = ED_SWATCHES[0][2]; ed->txt_size = 42.0; ed->txt_style = 1; ed->txt_align = 1; ed->sel_text = -1;
+    ed->txt_col_idx = 0; ed->txt_r = ED_SWATCHES[0][0]; ed->txt_g = ED_SWATCHES[0][1]; ed->txt_b = ED_SWATCHES[0][2]; ed->txt_size = 42.0;
+    ed->txt_style = 1; ed->txt_align = 1; ed->sel_text = -1;
 
     ed->root_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 
-    GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_style_context_add_class(gtk_widget_get_style_context(hdr), "hg-viewer-bar");
     GtkWidget *b_can = gtk_button_new_with_label("Cancel");
     gtk_widget_set_can_focus(b_can, FALSE); gtk_style_context_add_class(gtk_widget_get_style_context(b_can), "hg-pill-btn");
     g_signal_connect(b_can, "clicked", G_CALLBACK(on_ed_cancel), app);
 
-    ed->lbl_status = gtk_label_new("Photo Editor");
+    ed->lbl_status = gtk_label_new("Edit");
+    gtk_label_set_ellipsize(GTK_LABEL(ed->lbl_status), PANGO_ELLIPSIZE_END);
+    gtk_label_set_xalign(GTK_LABEL(ed->lbl_status), 0.5f);
     gtk_style_context_add_class(gtk_widget_get_style_context(ed->lbl_status), "hg-title");
 
     GtkWidget *b_rst = gtk_button_new_with_label("Reset");
     gtk_widget_set_can_focus(b_rst, FALSE); gtk_style_context_add_class(gtk_widget_get_style_context(b_rst), "hg-pill-btn");
     g_signal_connect(b_rst, "clicked", G_CALLBACK(on_ed_reset_all), app);
 
-    GtkWidget *b_sc = gtk_button_new_with_label("Save as Copy");
+    GtkWidget *b_sc = gtk_button_new_with_label("Save Copy");
     gtk_widget_set_can_focus(b_sc, FALSE);
     gtk_style_context_add_class(gtk_widget_get_style_context(b_sc), "hg-pill-btn");
     gtk_style_context_add_class(gtk_widget_get_style_context(b_sc), "hg-pill-active");
     g_signal_connect(b_sc, "clicked", G_CALLBACK(on_ed_save_copy), app);
 
-    GtkWidget *b_so = gtk_button_new_with_label("Save Original");
-    gtk_widget_set_can_focus(b_so, FALSE); gtk_style_context_add_class(gtk_widget_get_style_context(b_so), "hg-danger-btn");
+    GtkWidget *b_so = gtk_button_new_with_label("Save");
+    gtk_widget_set_can_focus(b_so, FALSE);
+    gtk_widget_set_tooltip_text(b_so, "Overwrite Original Image");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_so), "hg-danger-btn");
     g_signal_connect(b_so, "clicked", G_CALLBACK(on_ed_save_orig), app);
 
     gtk_box_pack_start(GTK_BOX(hdr), b_can, FALSE, FALSE, 0);
-    gtk_box_set_center_widget(GTK_BOX(hdr), ed->lbl_status);
+    gtk_box_pack_start(GTK_BOX(hdr), ed->lbl_status, TRUE, TRUE, 4);
     gtk_box_pack_end(GTK_BOX(hdr), b_so,  FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(hdr), b_sc,  FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(hdr), b_rst, FALSE, FALSE, 0);
 
-    GtkWidget *body = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    GtkWidget *eh_sc = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(eh_sc), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(eh_sc), FALSE);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(eh_sc), TRUE);
+    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(eh_sc), 120);
+    gtk_container_add(GTK_CONTAINER(eh_sc), hdr);
+
+    ed->body_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_hexpand(ed->body_box, TRUE);
+    gtk_widget_set_vexpand(ed->body_box, TRUE);
+
+    ed->canvas_wrap = gtk_overlay_new();
+    gtk_widget_set_hexpand(ed->canvas_wrap, TRUE);
+    gtk_widget_set_vexpand(ed->canvas_wrap, TRUE);
+
     ed->canvas = gtk_drawing_area_new();
-    gtk_widget_set_hexpand(ed->canvas, TRUE); gtk_widget_set_vexpand(ed->canvas, TRUE);
-    gtk_widget_add_events(ed->canvas, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
+    gtk_widget_set_hexpand(ed->canvas, TRUE);
+    gtk_widget_set_vexpand(ed->canvas, TRUE);
+    gtk_widget_add_events(ed->canvas, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
+                                      GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
     g_signal_connect(ed->canvas, "draw",                 G_CALLBACK(on_ed_canvas_draw),    app);
     g_signal_connect(ed->canvas, "button-press-event",   G_CALLBACK(on_ed_canvas_press),   app);
     g_signal_connect(ed->canvas, "motion-notify-event",  G_CALLBACK(on_ed_canvas_motion),  app);
     g_signal_connect(ed->canvas, "button-release-event", G_CALLBACK(on_ed_canvas_release), app);
+    g_signal_connect(ed->canvas, "leave-notify-event",   G_CALLBACK(on_ed_canvas_leave),   app);
+    g_signal_connect(ed->canvas, "scroll-event",         G_CALLBACK(on_ed_canvas_scroll),  app);
+    gtk_container_add(GTK_CONTAINER(ed->canvas_wrap), ed->canvas);
 
-    GtkWidget *panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_widget_set_size_request(panel, 296, -1);
-    gtk_style_context_add_class(gtk_widget_get_style_context(panel), "hg-ed-panel");
+    GtkWidget *zbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_widget_set_halign(zbar, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(zbar, GTK_ALIGN_END);
+    gtk_widget_set_margin_bottom(zbar, 12);
+    gtk_style_context_add_class(gtk_widget_get_style_context(zbar), "hg-ed-zoombar");
+
+    GtkWidget *b_zm = gtk_button_new_with_label("−");
+    gtk_widget_set_can_focus(b_zm, FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_zm), "hg-pill-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_zm), "hg-zoom-btn");
+    g_signal_connect(b_zm, "clicked", G_CALLBACK(on_ed_zoom_out), app);
+
+    ed->lbl_ed_zoom = gtk_label_new("100%");
+    gtk_widget_set_size_request(ed->lbl_ed_zoom, 42, -1);
+
+    GtkWidget *b_zp = gtk_button_new_with_label("+");
+    gtk_widget_set_can_focus(b_zp, FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_zp), "hg-pill-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_zp), "hg-zoom-btn");
+    g_signal_connect(b_zp, "clicked", G_CALLBACK(on_ed_zoom_in), app);
+
+    GtkWidget *b_zf = gtk_button_new_with_label("Fit");
+    gtk_widget_set_can_focus(b_zf, FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_zf), "hg-pill-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(b_zf), "hg-ed-tab");
+    g_signal_connect(b_zf, "clicked", G_CALLBACK(on_ed_zoom_fit), app);
+
+    ed->btn_pan_mode = gtk_button_new_with_label("Pan");
+    gtk_widget_set_can_focus(ed->btn_pan_mode, FALSE);
+    gtk_widget_set_tooltip_text(ed->btn_pan_mode, "Drag image to pan (or middle/right-drag anytime)");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ed->btn_pan_mode), "hg-pill-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ed->btn_pan_mode), "hg-ed-tab");
+    g_signal_connect(ed->btn_pan_mode, "clicked", G_CALLBACK(on_ed_pan_toggle), app);
+
+    gtk_box_pack_start(GTK_BOX(zbar), b_zm, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(zbar), ed->lbl_ed_zoom, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(zbar), b_zp, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(zbar), b_zf, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(zbar), ed->btn_pan_mode, FALSE, FALSE, 0);
+    gtk_overlay_add_overlay(GTK_OVERLAY(ed->canvas_wrap), zbar);
+
+    ed->panel_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_size_request(ed->panel_box, 304, -1);
+    gtk_widget_set_hexpand(ed->panel_box, FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(ed->panel_box), "hg-ed-panel");
 
     GtkWidget *tbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     const char *tlbls[5] = { "Crop", "Filter", "Adjust", "Draw", "Text" };
@@ -740,10 +970,13 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
         gtk_box_pack_start(GTK_BOX(tbar), ed->tab_btns[i], TRUE, TRUE, 0);
     }
 
+    GtkWidget *panel_sc = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(panel_sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_vexpand(panel_sc, TRUE);
+
     ed->tool_stack = gtk_stack_new();
     gtk_stack_set_homogeneous(GTK_STACK(ed->tool_stack), FALSE);
 
-    /* Tab 0: Crop */
     GtkWidget *p_crop = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     GtkWidget *r_tr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     const char *tr_l[4] = { "↺ 90°", "↻ 90°", "Flip H", "Flip V" };
@@ -756,11 +989,12 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
     }
     GtkWidget *g_asp = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(g_asp), 6); gtk_grid_set_column_spacing(GTK_GRID(g_asp), 6);
+    gtk_grid_set_column_homogeneous(GTK_GRID(g_asp), TRUE);
     const char *asps[6] = { "Free", "1:1", "4:3", "16:9", "3:4", "9:16" };
     for (int i = 0; i < 6; i++) {
         GtkWidget *ab = gtk_button_new_with_label(asps[i]);
         ed->asp_btns[i] = ab;
-        gtk_widget_set_can_focus(ab, FALSE); gtk_widget_set_hexpand(ab, TRUE);
+        gtk_widget_set_can_focus(ab, FALSE);
         gtk_style_context_add_class(gtk_widget_get_style_context(ab), "hg-pill-btn");
         g_object_set_data(G_OBJECT(ab), "asp-id", GINT_TO_POINTER(i));
         g_signal_connect(ab, "clicked", G_CALLBACK(on_ed_aspect_btn), app);
@@ -777,15 +1011,18 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
     gtk_box_pack_start(GTK_BOX(p_crop), b_rc,  FALSE, FALSE, 4);
     gtk_stack_add_named(GTK_STACK(ed->tool_stack), p_crop, "crop");
 
-    /* Tab 1: Filters */
     GtkWidget *p_flt = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    ed->lbl_active_filter = gtk_label_new("Selected Filter: Original");
+    gtk_label_set_xalign(GTK_LABEL(ed->lbl_active_filter), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(ed->lbl_active_filter), "hg-sub");
+
     GtkWidget *g_flt = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(g_flt), 6); gtk_grid_set_column_spacing(GTK_GRID(g_flt), 6);
+    gtk_grid_set_column_homogeneous(GTK_GRID(g_flt), TRUE);
     for (int i = 0; i < 9; i++) {
         ed->filter_btns[i] = gtk_button_new_with_label(ED_FILTER_NAMES[i]);
-        gtk_widget_set_can_focus(ed->filter_btns[i], FALSE); gtk_widget_set_hexpand(ed->filter_btns[i], TRUE);
+        gtk_widget_set_can_focus(ed->filter_btns[i], FALSE);
         gtk_style_context_add_class(gtk_widget_get_style_context(ed->filter_btns[i]), "hg-pill-btn");
-        if (i == 0) gtk_style_context_add_class(gtk_widget_get_style_context(ed->filter_btns[i]), "hg-pill-active");
         g_object_set_data(G_OBJECT(ed->filter_btns[i]), "flt-id", GINT_TO_POINTER(i));
         g_signal_connect(ed->filter_btns[i], "clicked", G_CALLBACK(on_ed_filter_btn), app);
         gtk_grid_attach(GTK_GRID(g_flt), ed->filter_btns[i], i % 2, i / 2, 1, 1);
@@ -795,16 +1032,12 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
     gtk_range_set_value(GTK_RANGE(ed->scale_filter_str), 100.0);
     gtk_style_context_add_class(gtk_widget_get_style_context(ed->scale_filter_str), "hg-vid-seek");
     g_signal_connect(ed->scale_filter_str, "value-changed", G_CALLBACK(on_ed_filter_str), app);
-    ed->lbl_active_filter = gtk_label_new("Selected Filter: Original");
-    gtk_label_set_xalign(GTK_LABEL(ed->lbl_active_filter), 0.0f);
-    gtk_style_context_add_class(gtk_widget_get_style_context(ed->lbl_active_filter), "hg-sub");
     gtk_box_pack_start(GTK_BOX(p_flt), ed->lbl_active_filter, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(p_flt), g_flt, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(p_flt), gtk_label_new("Filter Intensity"), FALSE, FALSE, 2);
     gtk_box_pack_start(GTK_BOX(p_flt), ed->scale_filter_str, FALSE, FALSE, 0);
     gtk_stack_add_named(GTK_STACK(ed->tool_stack), p_flt, "filter");
 
-    /* Tab 2: Adjustments (Auto + 11 Sliders) */
     GtkWidget *p_adj = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     GtkWidget *r_auto = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     ed->btn_auto = gtk_button_new_with_label("✦ Auto Enhance");
@@ -815,10 +1048,8 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
     g_signal_connect(b_ra, "clicked", G_CALLBACK(on_ed_reset_adj), app);
     gtk_box_pack_start(GTK_BOX(r_auto), ed->btn_auto, TRUE, TRUE, 0);
     gtk_box_pack_end(GTK_BOX(r_auto), b_ra, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(p_adj), r_auto, FALSE, FALSE, 2);
 
-    GtkWidget *sc_adj = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc_adj), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    GtkWidget *vb_adj = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     for (int i = 0; i < 11; i++) {
         GtkWidget *lr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
         GtkWidget *nm = gtk_label_new(ED_ADJ_NAMES[i]);
@@ -828,18 +1059,16 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
         gtk_box_pack_end(GTK_BOX(lr), ed->adj_vals[i], FALSE, FALSE, 0);
         ed->adj_scales[i] = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, (i == 9) ? 0.0 : -100.0, 100.0, 1.0);
         gtk_scale_set_draw_value(GTK_SCALE(ed->adj_scales[i]), FALSE); gtk_range_set_value(GTK_RANGE(ed->adj_scales[i]), 0.0);
+        gtk_widget_set_tooltip_text(ed->adj_scales[i], "Double-click to reset to 0");
         gtk_style_context_add_class(gtk_widget_get_style_context(ed->adj_scales[i]), "hg-vid-seek");
         g_object_set_data(G_OBJECT(ed->adj_scales[i]), "adj-id", GINT_TO_POINTER(i));
-        g_signal_connect(ed->adj_scales[i], "value-changed", G_CALLBACK(on_ed_adj_changed), app);
-        gtk_box_pack_start(GTK_BOX(vb_adj), lr, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(vb_adj), ed->adj_scales[i], FALSE, FALSE, 0);
+        g_signal_connect(ed->adj_scales[i], "value-changed",      G_CALLBACK(on_ed_adj_changed),  app);
+        g_signal_connect(ed->adj_scales[i], "button-press-event", G_CALLBACK(on_ed_adj_dblclick), app);
+        gtk_box_pack_start(GTK_BOX(p_adj), lr, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(p_adj), ed->adj_scales[i], FALSE, FALSE, 0);
     }
-    gtk_container_add(GTK_CONTAINER(sc_adj), vb_adj);
-    gtk_box_pack_start(GTK_BOX(p_adj), r_auto, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(p_adj), sc_adj, TRUE, TRUE, 0);
     gtk_stack_add_named(GTK_STACK(ed->tool_stack), p_adj, "adjust");
 
-    /* Tab 3: Scribble / Draw */
     GtkWidget *p_draw = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     GtkWidget *r_pm = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     GtkWidget *b_pen = gtk_button_new_with_label("Pencil"), *b_era = gtk_button_new_with_label("Eraser");
@@ -852,6 +1081,8 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
     g_signal_connect(b_era, "clicked", G_CALLBACK(on_ed_pen_mode), app);
     gtk_box_pack_start(GTK_BOX(r_pm), b_pen, TRUE, TRUE, 0); gtk_box_pack_start(GTK_BOX(r_pm), b_era, TRUE, TRUE, 0);
 
+    ed->lbl_pen_sz = gtk_label_new("Brush Size (8 px)");
+    gtk_label_set_xalign(GTK_LABEL(ed->lbl_pen_sz), 0.0f);
     GtkWidget *sc_ps = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 2.0, 40.0, 1.0);
     gtk_scale_set_draw_value(GTK_SCALE(sc_ps), FALSE); gtk_range_set_value(GTK_RANGE(sc_ps), 8.0);
     gtk_style_context_add_class(gtk_widget_get_style_context(sc_ps), "hg-vid-seek");
@@ -869,14 +1100,11 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
     gtk_box_pack_start(GTK_BOX(p_draw), r_pm, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(p_draw), gtk_label_new("Pen Color"), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(p_draw), make_swatch_row(G_CALLBACK(on_ed_pen_color), app, ed->pen_swatches), FALSE, FALSE, 0);
-    ed->lbl_pen_sz = gtk_label_new("Brush Size (8 px)");
-    gtk_label_set_xalign(GTK_LABEL(ed->lbl_pen_sz), 0.0f);
     gtk_box_pack_start(GTK_BOX(p_draw), ed->lbl_pen_sz, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(p_draw), sc_ps, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(p_draw), r_pu, FALSE, FALSE, 4);
     gtk_stack_add_named(GTK_STACK(ed->tool_stack), p_draw, "scribble");
 
-    /* Tab 4: Text Tool */
     GtkWidget *p_txt = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     ed->txt_entry = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(ed->txt_entry), "Type text to add...");
@@ -891,6 +1119,8 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
     g_signal_connect(b_delt, "clicked", G_CALLBACK(on_ed_txt_del), app);
     gtk_box_pack_start(GTK_BOX(r_ta), b_addt, TRUE, TRUE, 0); gtk_box_pack_start(GTK_BOX(r_ta), b_delt, FALSE, FALSE, 0);
 
+    ed->lbl_txt_sz = gtk_label_new("Text Size (42 px)");
+    gtk_label_set_xalign(GTK_LABEL(ed->lbl_txt_sz), 0.0f);
     ed->scale_txt_sz = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 16.0, 120.0, 2.0);
     gtk_scale_set_draw_value(GTK_SCALE(ed->scale_txt_sz), FALSE); gtk_range_set_value(GTK_RANGE(ed->scale_txt_sz), 42.0);
     gtk_style_context_add_class(gtk_widget_get_style_context(ed->scale_txt_sz), "hg-vid-seek");
@@ -911,13 +1141,11 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
     gtk_combo_box_set_active(GTK_COMBO_BOX(ed->combo_txt_align), 1);
     g_signal_connect(ed->combo_txt_align, "changed", G_CALLBACK(on_ed_txt_align), app);
 
-    GtkWidget *l_th = gtk_label_new("Tip: Drag any text on the photo to move it.");
+    GtkWidget *l_th = gtk_label_new("Tip: Click & drag any text on the photo to move it.");
     gtk_label_set_line_wrap(GTK_LABEL(l_th), TRUE); gtk_style_context_add_class(gtk_widget_get_style_context(l_th), "hg-sub");
 
     gtk_box_pack_start(GTK_BOX(p_txt), ed->txt_entry, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(p_txt), r_ta, FALSE, FALSE, 0);
-    ed->lbl_txt_sz = gtk_label_new("Text Size (42 px)");
-    gtk_label_set_xalign(GTK_LABEL(ed->lbl_txt_sz), 0.0f);
     gtk_box_pack_start(GTK_BOX(p_txt), ed->lbl_txt_sz, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(p_txt), ed->scale_txt_sz, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(p_txt), ed->combo_txt_style, FALSE, FALSE, 0);
@@ -926,21 +1154,17 @@ GtkWidget *hg_editor_build_ui(GalApp *app) {
     gtk_box_pack_start(GTK_BOX(p_txt), l_th, FALSE, FALSE, 2);
     gtk_stack_add_named(GTK_STACK(ed->tool_stack), p_txt, "text");
 
-    gtk_box_pack_start(GTK_BOX(panel), tbar, FALSE, FALSE, 2);
-    gtk_box_pack_start(GTK_BOX(panel), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 2);
-    gtk_box_pack_start(GTK_BOX(panel), ed->tool_stack, TRUE, TRUE, 0);
+    gtk_container_add(GTK_CONTAINER(panel_sc), ed->tool_stack);
+    gtk_box_pack_start(GTK_BOX(ed->panel_box), tbar, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(ed->panel_box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(ed->panel_box), panel_sc, TRUE, TRUE, 0);
 
-    gtk_box_pack_start(GTK_BOX(body), ed->canvas, TRUE, TRUE, 0);
-    gtk_box_pack_end(GTK_BOX(body), panel, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(ed->body_box), ed->canvas_wrap, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(ed->body_box),   ed->panel_box,   FALSE, FALSE, 0);
 
-    GtkWidget *eh_sc = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(eh_sc), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
-    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(eh_sc), FALSE);
-    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(eh_sc), TRUE);
-    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(eh_sc), 120);
-    gtk_container_add(GTK_CONTAINER(eh_sc), hdr);
-    gtk_box_pack_start(GTK_BOX(ed->root_box), eh_sc, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(ed->root_box), body, TRUE,  TRUE,  0);
+    gtk_box_pack_start(GTK_BOX(ed->root_box), eh_sc,        FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(ed->root_box), ed->body_box, TRUE,  TRUE,  0);
+
     ed_sync_ui_widgets(ed);
     return ed->root_box;
 }
@@ -966,7 +1190,9 @@ void hg_editor_open(GalApp *app, const char *filepath) {
 
     ed->active = true; app->in_editor = true;
     ed->rot_deg = 0; ed->flip_h = false; ed->flip_v = false;
-    ed->crop_aspect = 0; ed->eraser_mode = false; ed->cx0 = 0; ed->cy0 = 0; ed->cx1 = 1; ed->cy1 = 1;
+    ed->crop_aspect = 0; ed->eraser_mode = false; ed->pan_mode = false;
+    ed->cx0 = 0; ed->cy0 = 0; ed->cx1 = 1; ed->cy1 = 1;
+    ed->zoom = 1.0; ed->pan_x = 0.0; ed->pan_y = 0.0;
     ed->filter_id = 0; ed->filter_strength = 1.0; ed->auto_enhance = false;
     memset(ed->adj, 0, sizeof(ed->adj));
     ed->stroke_count = 0; ed->text_count = 0; ed->sel_text = -1;
@@ -979,6 +1205,10 @@ void hg_editor_open(GalApp *app, const char *filepath) {
     gtk_widget_hide(app->sidebar_revealer);
     gtk_widget_hide(app->drawer_scrim);
     gtk_stack_set_visible_child_name(GTK_STACK(app->right_stack), "editor");
+    int ww = 0, wh = 0;
+    gtk_window_get_size(GTK_WINDOW(app->win), &ww, &wh);
+    ed->layout_init = false;
+    hg_editor_update_layout(app, ww > 0 ? ww : 900);
 }
 
 void hg_editor_close(GalApp *app, bool saved, const char *saved_path) {
@@ -993,12 +1223,14 @@ void hg_editor_close(GalApp *app, bool saved, const char *saved_path) {
 }
 
 static void on_ocr_copy_all(GtkButton *b, gpointer data) {
-    (void)b;
     GtkTextBuffer *tb = GTK_TEXT_BUFFER(data);
     GtkTextIter s, e;
     gtk_text_buffer_get_bounds(tb, &s, &e);
     gchar *txt = gtk_text_buffer_get_text(tb, &s, &e, FALSE);
-    if (txt && txt[0]) gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), txt, -1);
+    if (txt && txt[0]) {
+        gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), txt, -1);
+        gtk_button_set_label(b, "✓ Copied to Clipboard!");
+    }
     g_free(txt);
 }
 

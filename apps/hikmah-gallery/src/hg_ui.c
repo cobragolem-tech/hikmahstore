@@ -33,6 +33,9 @@ static void ui_apply_css(GalApp *app) {
         "#hg-win { background-color: %s; color: %s; }\n"
         ".hg-sidebar { background-color: %s; border-right: 1px solid %s; padding: 14px 10px; }\n"
         ".hg-ed-panel { background-color: rgba(24,27,34,0.98); border-left: 1px solid rgba(128,128,128,0.22); padding: 12px 12px; }\n"
+        ".hg-ed-panel-bottom { background-color: rgba(24,27,34,0.98); border-top: 1px solid rgba(128,128,128,0.24); padding: 10px 12px; }\n"
+        ".hg-ed-zoombar { background-color: rgba(18,20,26,0.88); border: 1px solid rgba(255,255,255,0.14); border-radius: 999px; padding: 4px 8px; }\n"
+        "#hg-win scale:focus, #hg-win scale *:focus, #hg-win combobox *:focus { outline: none; outline-width: 0; }\n"
         "button.hg-ed-tab { padding: 0 9px; font-size: 11.5px; min-height: 30px; }\n"
         "button.hg-dots-btn { font-size: 19px; font-weight: 800; padding: 0; min-width: 34px; min-height: 34px; }\n"
         "#hg-win button:focus, #hg-win entry:focus, #hg-win combobox button:focus { outline: none; }\n"
@@ -2042,6 +2045,7 @@ static gboolean on_deferred_resp_check(gpointer data) {
         gtk_window_get_size(GTK_WINDOW(app->win), &ww, &wh);
         if (ww > 0) {
             update_responsive(app, ww);
+            if (app->in_editor) hg_editor_update_layout(app, ww);
             if (!app->in_viewer && !app->in_editor && (app->filtered_count > 0 || app->nav == NAV_ALBUMS)) {
                 int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
                 int nc = (app->nav == NAV_ALBUMS) ? calc_grid_cols(app, tsz + 16, 10) : calc_grid_cols(app, tsz + 8, 8);
@@ -2057,6 +2061,7 @@ static gboolean on_win_configure(GtkWidget *w, GdkEventConfigure *ev, gpointer d
     GalApp *app = (GalApp *)d;
     if (ev && ev->width > 0) {
         update_responsive(app, ev->width);
+        if (app->in_editor) hg_editor_update_layout(app, ev->width);
         if (!app->in_viewer && !app->in_editor && (app->filtered_count > 0 || app->nav == NAV_ALBUMS)) {
             int tsz = (app->grid_thumb_sz >= 80) ? app->grid_thumb_sz : 156;
             int nc = (app->nav == NAV_ALBUMS) ? calc_grid_cols(app, tsz + 16, 10) : calc_grid_cols(app, tsz + 8, 8);
