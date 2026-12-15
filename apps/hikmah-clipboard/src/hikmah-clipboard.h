@@ -24,9 +24,10 @@
 #include <X11/keysym.h>
 #include <X11/extensions/XTest.h>
 
-#define HC_VER            "1.0.0"
+#define HC_VER            "2.0.0"
 #define HC_DEFAULT_ACCENT "#0078d7"
 #define HC_MAX_ITEMS      30
+#define HC_MAX_RECENT     36
 #define HC_MAX_TEXT_BYTES (256 * 1024)
 
 typedef enum {
@@ -48,21 +49,29 @@ typedef struct {
 typedef struct {
     GtkWidget *win;
     GtkWidget *card_root;
-    GtkWidget *btn_tab_clip;
-    GtkWidget *btn_tab_emoji;
+    GtkWidget *tab_btns[4];       /* 0=Clipboard, 1=Emoji, 2=Kaomoji, 3=Symbols */
     GtkWidget *btn_clear;
     GtkWidget *search_entry;
     GtkWidget *stack;
     GtkWidget *clip_list_box;
     GtkWidget *clip_scroll;
     GtkWidget *emoji_flow;
+    GtkWidget *kao_flow;
+    GtkWidget *sym_flow;
+    GtkWidget *cat_bar;
+    GtkWidget *lbl_cat_title;
     GtkWidget *lbl_footer;
     GtkCssProvider *css_prov;
 
-    int active_tab;
-    int sel_idx;
+    int active_tab;               /* 0..3 */
+    int emoji_cat;                /* 0=Recent, 1..8 */
+    int kao_cat;                  /* 0..6 */
+    int sym_cat;                  /* 0..6 */
     bool popup_open;
     bool self_setting;
+    bool custom_pos;
+    bool dragging_win;
+    int saved_x, saved_y;
     guint self_reset_tid;
 
     Window prev_xwin;
@@ -73,6 +82,7 @@ typedef struct {
     char sys_conf[640];
     char data_dir[640];
     char store_file[700];
+    char recent_file[700];
     char pid_file[256];
     time_t sys_mtime;
     bool sys_dark;
@@ -82,9 +92,13 @@ typedef struct {
 
     ClipItem items[HC_MAX_ITEMS];
     int count;
+
+    char recents[HC_MAX_RECENT][64];
+    int recent_cnt;
 } ClipApp;
 
 extern volatile sig_atomic_t g_hc_toggle_req;
+extern volatile sig_atomic_t g_hc_emoji_req;
 extern volatile sig_atomic_t g_hc_quit_req;
 
 uint64_t hc_fnv1a(const void *data, size_t len);
@@ -99,6 +113,8 @@ void hc_delete_item(ClipApp *app, int idx);
 void hc_clear_unpinned(ClipApp *app);
 void hc_save_persistent(ClipApp *app);
 void hc_load_persistent(ClipApp *app);
+void hc_record_recent(ClipApp *app, const char *glyph);
+void hc_load_recents(ClipApp *app);
 void hc_capture_prev_window(ClipApp *app);
 void hc_put_text_and_paste(ClipApp *app, const char *text, bool auto_paste);
 void hc_put_item_and_paste(ClipApp *app, int idx, bool auto_paste);
@@ -107,7 +123,7 @@ void hc_fmt_rel_time(time_t ts, char *out, size_t n);
 void hc_ui_apply_css(ClipApp *app);
 void hc_ui_init(ClipApp *app);
 void hc_ui_rebuild_list(ClipApp *app);
-void hc_ui_show_popup(ClipApp *app);
+void hc_ui_show_popup(ClipApp *app, int target_tab);
 void hc_ui_hide_popup(ClipApp *app);
 
 #endif

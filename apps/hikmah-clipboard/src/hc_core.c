@@ -1,6 +1,7 @@
 #include "hikmah-clipboard.h"
 
 volatile sig_atomic_t g_hc_toggle_req = 0;
+volatile sig_atomic_t g_hc_emoji_req  = 0;
 volatile sig_atomic_t g_hc_quit_req   = 0;
 
 uint64_t hc_fnv1a(const void *data, size_t len) {
@@ -480,4 +481,45 @@ void hc_put_item_and_paste(ClipApp *app, int idx, bool auto_paste) {
         if (app->paste_tid > 0) g_source_remove(app->paste_tid);
         app->paste_tid = g_timeout_add(95, on_send_paste_keys, app);
     }
+}
+
+/* ==================== RECENT EMOJIS / SYMBOLS (MRU) ==================== */
+void hc_load_recents(ClipApp *app) {
+    app->recent_cnt = 0;
+    FILE *f = fopen(app->recent_file, "r");
+    if (!f) return;
+    char ln[128];
+    while (fgets(ln, sizeof(ln), f) && app->recent_cnt < HC_MAX_RECENT) {
+        ln[strcspn(ln, "\r\n")] = '\0';
+        if (ln[0]) snprintf(app->recents[app->recent_cnt++], 64, "%.63s", ln);
+    }
+    fclose(f);
+}
+
+static void hc_save_recents(const ClipApp *app) {
+    FILE *f = fopen(app->recent_file, "w");
+    if (!f) return;
+    for (int i = 0; i < app->recent_cnt; i++) fprintf(f, "%s\n", app->recents[i]);
+    fclose(f);
+}
+
+void hc_record_recent(ClipApp *app, const char *glyph) {
+    if (!glyph || !glyph[0]) return;
+    int found = -1;
+    for (int i = 0; i < app->recent_cnt; i++) {
+        if (strcmp(app->recents[i], glyph) == 0) { found = i; break; }
+    }
+    if (found == 0) return;
+    if (found > 0) {
+        char tmp[64];
+        snprintf(tmp, sizeof(tmp), "%.63s", app->recents[found]);
+        for (int i = found; i > 0; i--) snprintf(app->recents[i], 64, "%.63s", app->recents[i - 1]);
+        snprintf(app->recents[0], 64, "%.63s", tmp);
+    } else {
+        int lim = (app->recent_cnt < HC_MAX_RECENT) ? app->recent_cnt : (HC_MAX_RECENT - 1);
+        for (int i = lim; i > 0; i--) snprintf(app->recents[i], 64, "%.63s", app->recents[i - 1]);
+        snprintf(app->recents[0], 64, "%.63s", glyph);
+        if (app->recent_cnt < HC_MAX_RECENT) app->recent_cnt++;
+    }
+    hc_save_recents(app);
 }
