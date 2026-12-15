@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-15T06:31:46Z",
+  "updated_utc": "2026-12-15T06:33:15Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -97,8 +97,8 @@
       "description": "Windows 10 style Taskbar with Fullscreen Hide & Intelligent Auto-Hide",
       "package": "pool/hikmah-taskbar_2.9.0_amd64.hik",
       "icon": "apps/hikmah-taskbar/icon.png",
-      "size_bytes": 72908,
-      "sha256": "fc11ea87aefd45bbec7d7a36097442df49bd1bf07126fca187aa874606167351"
+      "size_bytes": 72972,
+      "sha256": "b60c373d2d51e5fbe4624583c149f8a24911349bc43af749ff13ee965ce5b167"
     },
     {
       "id": "markaz",
