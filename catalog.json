@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-15T14:20:51Z",
+  "updated_utc": "2026-12-15T14:40:47Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -15,6 +15,18 @@
       "icon": "",
       "size_bytes": 24356,
       "sha256": "58025fffb9bef591a06ead2019910fb57fefa8cb6781813d72e6c78d346be11c"
+    },
+    {
+      "id": "hikmah-clipboard",
+      "name": "Clipboard History",
+      "version": "1.0.0",
+      "category": "Utility",
+      "arch": "amd64",
+      "description": "Windows 11 style Super+V Clipboard History, Screenshot Thumbnails, Pinning, Auto-Paste & Symbols",
+      "package": "pool/hikmah-clipboard_1.0.0_amd64.hik",
+      "icon": "",
+      "size_bytes": 19600,
+      "sha256": "333681630711e588bb5d9f9b6e86ef1d5e79ef07a3206ea5a70cf035e3e88a48"
     },
     {
       "id": "hikmah-controlcenter",
