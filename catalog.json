@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-15T03:14:36Z",
+  "updated_utc": "2026-12-15T03:14:46Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -49,8 +49,8 @@
       "description": "Classic Windows 10 Notepad style Text & Code Editor for Hikmah OS",
       "package": "pool/hikmah-notes_2.1.0_amd64.hik",
       "icon": "",
-      "size_bytes": 18060,
-      "sha256": "c48bb52785742491bc94b603729711bae6e4a7d9e3e9ed40bedbe54ba66b0dfe"
+      "size_bytes": 18064,
+      "sha256": "332de2f275bd767fe70cf59dcd84baf30a5e0a33b8ad1bf9ea66db3500db71f2"
     },
     {
       "id": "hikmah-recorder",
