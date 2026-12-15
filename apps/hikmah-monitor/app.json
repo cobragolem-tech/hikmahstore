@@ -1,0 +1,12 @@
+{
+  "id": "hikmah-monitor",
+  "name": "Task Manager",
+  "version": "1.0.0",
+  "category": "System",
+  "arch": "amd64",
+  "description": "Windows 11 style Process, Performance, Startup & Services Monitor for Hikmah OS 2.0",
+  "package": "pool/hikmah-monitor_1.0.0_amd64.hik",
+  "icon": "",
+  "size_bytes": 38388,
+  "sha256": "8b18fe792dd331365adbd1ff0a0c89c6edf71863e8835707425986e53a3f8c3d"
+}

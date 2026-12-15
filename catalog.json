@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-15T08:42:00Z",
+  "updated_utc": "2026-12-15T10:27:30Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -39,6 +39,18 @@
       "icon": "",
       "size_bytes": 67284,
       "sha256": "673e5f0fa929185a71a5cce58f809fb323bbf376b123384656354d80c43d7087"
+    },
+    {
+      "id": "hikmah-monitor",
+      "name": "Task Manager",
+      "version": "1.0.0",
+      "category": "System",
+      "arch": "amd64",
+      "description": "Windows 11 style Process, Performance, Startup & Services Monitor for Hikmah OS 2.0",
+      "package": "pool/hikmah-monitor_1.0.0_amd64.hik",
+      "icon": "",
+      "size_bytes": 38388,
+      "sha256": "8b18fe792dd331365adbd1ff0a0c89c6edf71863e8835707425986e53a3f8c3d"
     },
     {
       "id": "hikmah-notes",
