@@ -21,7 +21,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 
-#define HS_VER            "1.0.2"
+#define HS_VER            "1.0.3"
 #define HS_DEFAULT_ACCENT "#0078d7"
 #define HS_MAX_WINS       128
 #define HS_MAX_FREE_PTS   4096

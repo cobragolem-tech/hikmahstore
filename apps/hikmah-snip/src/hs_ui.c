@@ -228,11 +228,12 @@ static gboolean on_grab_kbd_retry(gpointer data) {
 /* ==================== CSS (DARK/LIGHT + ACCENT SYNC) ==================== */
 static void ui_apply_css(SnipApp *app) {
     bool dk = app->sys_dark;
-    const char *card    = dk ? "#1b1e26" : "#ffffff";
-    const char *card_hv = dk ? "#292e3b" : "#eaeef5";
+    const char *card    = dk ? "#181c24" : "#ffffff";
+    const char *card_hv = dk ? "#252b38" : "#eaeef5";
+    const char *thumbbg = dk ? "#0d1016" : "#f1f4f9";
     const char *fg      = dk ? "#f3f4f6" : "#15171c";
-    const char *sub     = dk ? "#9aa1b0" : "#5e6472";
-    const char *bdr     = dk ? "#303646" : "#d4dae6";
+    const char *sub     = dk ? "#9aa3b2" : "#5e6472";
+    const char *bdr     = dk ? "#2e3545" : "#d0d7e4";
     const char *accent  = app->accent_hex[0] ? app->accent_hex : HS_DEFAULT_ACCENT;
 
     double lum = 0.299 * app->acc_r + 0.587 * app->acc_g + 0.114 * app->acc_b;
@@ -240,7 +241,7 @@ static void ui_apply_css(SnipApp *app) {
     const char *acc_fg = app->accent_is_light ? "#0b111c" : "#ffffff";
 
     gchar *css = g_strdup_printf(
-        ".hs-pill-bar { background-color: rgba(20,23,31,0.94); border: 1px solid rgba(255,255,255,0.16); border-radius: 999px; padding: 5px 8px; }\n"
+        ".hs-pill-bar { background-color: rgba(20,23,31,0.95); border: 1px solid rgba(255,255,255,0.16); border-radius: 999px; padding: 5px 8px; }\n"
         ".hs-pill-sep { background-color: rgba(255,255,255,0.16); min-width: 1px; margin: 5px 3px; }\n"
         "button.hs-mode-btn { background-color: transparent; background-image: none; color: #e5e7eb; border: none; border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 600; min-height: 28px; }\n"
         "button.hs-mode-btn:hover { background-color: rgba(255,255,255,0.12); color: #ffffff; }\n"
@@ -249,22 +250,23 @@ static void ui_apply_css(SnipApp *app) {
         "button.hs-close-btn { background-color: rgba(229,57,53,0.20); background-image: none; color: #ff6b72; border: none; border-radius: 999px; min-width: 30px; min-height: 30px; padding: 0; }\n"
         "button.hs-close-btn:hover { background-color: #e53935; color: #ffffff; }\n"
         "#hs-cd-win { background-color: transparent; }\n"
-        ".hs-cd-card { background-color: rgba(20,23,31,0.94); border: 2px solid %s; border-radius: 18px; }\n"
+        ".hs-cd-card { background-color: rgba(20,23,31,0.95); border: 2px solid %s; border-radius: 18px; }\n"
         ".hs-cd-lbl { color: #ffffff; font-size: 36px; font-weight: 800; padding: 14px 26px; }\n"
         "#hs-toast { background-color: transparent; }\n"
-        ".hs-toast-card { background-color: %s; color: %s; border: 1.5px solid %s; border-radius: 14px; }\n"
+        ".hs-toast-card { background-color: %s; color: %s; border: 1.5px solid %s; border-radius: 14px; padding: 14px 14px 12px 14px; margin: 6px; box-shadow: 0 8px 22px rgba(0,0,0,0.48); }\n"
         ".hs-t-title { font-size: 13.5px; font-weight: 700; color: %s; }\n"
         ".hs-t-sub { font-size: 11.5px; color: %s; }\n"
-        ".hs-t-badge { background-color: rgba(128,128,128,0.18); color: %s; border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 700; }\n"
-        ".hs-thumb-frame { background-color: #0e1015; border: 1px solid %s; border-radius: 9px; padding: 4px; }\n"
-        "button.hs-act-btn { background-color: %s; background-image: none; color: %s; border: 1px solid %s; border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 600; min-height: 28px; }\n"
+        ".hs-t-badge { background-color: rgba(128,128,128,0.18); color: %s; border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 700; }\n"
+        ".hs-thumb-frame { background-color: %s; border: 1px solid %s; border-radius: 10px; padding: 6px; }\n"
+        "button.hs-act-btn { background-color: %s; background-image: none; color: %s; border: 1px solid %s; border-radius: 9px; padding: 5px 11px; font-size: 12px; font-weight: 600; min-height: 30px; min-width: 0; }\n"
         "button.hs-act-btn:hover { background-color: %s; color: %s; border-color: %s; }\n"
-        "button.hs-act-primary { background-color: %s; background-image: none; color: %s; border: 1px solid %s; border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 700; min-height: 28px; }\n"
+        "button.hs-act-primary { background-color: %s; background-image: none; color: %s; border: 1px solid %s; border-radius: 9px; padding: 5px 14px; font-size: 12px; font-weight: 700; min-height: 30px; min-width: 0; }\n"
         "button.hs-act-primary:hover { opacity: 0.90; }\n"
-        "button.hs-t-x { background-color: transparent; background-image: none; color: %s; border: none; border-radius: 999px; min-width: 26px; min-height: 26px; padding: 0; font-weight: 700; }\n"
-        "button.hs-t-x:hover { background-color: rgba(229,57,53,0.22); color: #ff5c63; }\n"
-        "progressbar.hs-prog trough { background-color: rgba(128,128,128,0.16); min-height: 3px; border-radius: 99px; border: none; }\n"
-        "progressbar.hs-prog progress { background-color: %s; min-height: 3px; border-radius: 99px; border: none; }\n"
+        "button.hs-t-x { background-color: rgba(128,128,128,0.12); background-image: none; color: %s; border: none; border-radius: 999px; min-width: 26px; min-height: 26px; padding: 0; font-size: 12px; font-weight: 700; }\n"
+        "button.hs-t-x:hover { background-color: rgba(229,57,53,0.24); color: #ff5c63; }\n"
+        "progressbar.hs-prog { margin-top: 2px; }\n"
+        "progressbar.hs-prog trough { background-color: rgba(128,128,128,0.20); min-height: 4px; border-radius: 99px; border: none; }\n"
+        "progressbar.hs-prog progress { background-color: %s; min-height: 4px; border-radius: 99px; border: none; }\n"
         "popover.hs-delay-pop { background-color: rgba(20,23,31,0.97); border: 1px solid rgba(255,255,255,0.18); border-radius: 12px; padding: 6px; }\n"
         "button.hs-pop-item { background-color: transparent; background-image: none; color: #e5e7eb; border: none; border-radius: 8px; padding: 7px 14px; font-size: 12.5px; font-weight: 600; min-width: 138px; }\n"
         "button.hs-pop-item:hover { background-color: rgba(255,255,255,0.12); color: #ffffff; }\n"
@@ -276,7 +278,7 @@ static void ui_apply_css(SnipApp *app) {
         accent,
         card, fg, bdr,
         fg, sub, sub,
-        bdr,
+        thumbbg, bdr,
         card_hv, fg, bdr, accent, acc_fg, accent,
         accent, acc_fg, accent,
         sub,
@@ -1041,20 +1043,20 @@ static void ui_show_toast(SnipApp *app) {
     hs_set_rgba_visual(app->toast_win);
     gtk_widget_set_name(app->toast_win, "hs-toast");
     gtk_window_set_decorated(GTK_WINDOW(app->toast_win), FALSE);
+    gtk_window_set_resizable(GTK_WINDOW(app->toast_win), FALSE);
     gtk_window_set_skip_taskbar_hint(GTK_WINDOW(app->toast_win), TRUE);
     gtk_window_set_skip_pager_hint(GTK_WINDOW(app->toast_win), TRUE);
     gtk_window_set_keep_above(GTK_WINDOW(app->toast_win), TRUE);
     gtk_window_stick(GTK_WINDOW(app->toast_win));
-    gtk_window_set_type_hint(GTK_WINDOW(app->toast_win), GDK_WINDOW_TYPE_HINT_NOTIFICATION);
+    gtk_window_set_type_hint(GTK_WINDOW(app->toast_win), GDK_WINDOW_TYPE_HINT_UTILITY);
     gtk_window_set_accept_focus(GTK_WINDOW(app->toast_win), TRUE);
     gtk_widget_add_events(app->toast_win, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
     g_signal_connect(app->toast_win, "enter-notify-event", G_CALLBACK(on_toast_enter), app);
     g_signal_connect(app->toast_win, "leave-notify-event", G_CALLBACK(on_toast_leave), app);
     g_signal_connect(app->toast_win, "destroy",            G_CALLBACK(gtk_main_quit),  NULL);
 
-    GtkWidget *vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_container_set_border_width(GTK_CONTAINER(vb), 12);
-    gtk_widget_set_size_request(vb, 348, -1);
+    GtkWidget *vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_size_request(vb, 366, -1);
     gtk_style_context_add_class(gtk_widget_get_style_context(vb), "hs-toast-card");
 
     GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -1083,6 +1085,8 @@ static void ui_show_toast(SnipApp *app) {
     if (th < 24) th = 24;
     GdkPixbuf *thumb = gdk_pixbuf_scale_simple(app->result_pb, tw, th, GDK_INTERP_BILINEAR);
     GtkWidget *img = gtk_image_new_from_pixbuf(thumb);
+    gtk_widget_set_halign(img, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(img, GTK_ALIGN_CENTER);
     if (thumb) g_object_unref(thumb);
 
     GtkWidget *teb = gtk_event_box_new();
@@ -1140,7 +1144,7 @@ static void ui_show_toast(SnipApp *app) {
     gtk_container_add(GTK_CONTAINER(app->toast_win), vb);
     gtk_widget_show_all(app->toast_win);
 
-    int ww = 368, wh = 270;
+    int ww = 396, wh = 290;
     gtk_window_get_size(GTK_WINDOW(app->toast_win), &ww, &wh);
     int px = app->scr_w - ww - 18;
     int py = app->scr_h - wh - 66;
