@@ -259,6 +259,221 @@ static void markaz_sync_menu_theme(void) {
     g_free(css);
 }
 
+
+/* ==================== MARKAZ ENHANCED ACTIONS & CONTINUOUS DRAG-SCROLL ==================== */
+static void mkz_get_term_cwd(VteTerminal *term, char *out, size_t n) {
+    out[0] = '\0';
+    if (!term) { snprintf(out, n, "%s", g_get_home_dir()); return; }
+    const char *uri = vte_terminal_get_current_directory_uri(term);
+    if (uri && uri[0]) {
+        gchar *path = g_filename_from_uri(uri, NULL, NULL);
+        if (path && path[0]) {
+            snprintf(out, n, "%s", path);
+            g_free(path);
+            return;
+        }
+        if (path) g_free(path);
+    }
+    GPid pid = (GPid)GPOINTER_TO_INT(g_object_get_data(G_OBJECT(term), "mkz-child-pid"));
+    if (pid > 0) {
+        char proc_cwd[64];
+        snprintf(proc_cwd, sizeof(proc_cwd), "/proc/%d/cwd", (int)pid);
+        ssize_t len = readlink(proc_cwd, out, n - 1);
+        if (len > 0) { out[len] = '\0'; return; }
+    }
+    snprintf(out, n, "%s", g_get_home_dir());
+}
+
+static void ctx_new_window(GtkMenuItem *item, gpointer data) {
+    (void)item;
+    MarkazApp *app = (MarkazApp *)data;
+    VteTerminal *term = get_active_terminal(app);
+    char cwd[512];
+    mkz_get_term_cwd(term, cwd, sizeof(cwd));
+    gchar *argv[] = { (gchar *)"/usr/bin/markaz", NULL };
+    g_spawn_async(cwd[0] ? cwd : NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+}
+
+static void ctx_open_fm_here(GtkMenuItem *item, gpointer data) {
+    (void)item;
+    MarkazApp *app = (MarkazApp *)data;
+    VteTerminal *term = get_active_terminal(app);
+    char cwd[512];
+    mkz_get_term_cwd(term, cwd, sizeof(cwd));
+    gchar *q = g_shell_quote(cwd[0] ? cwd : g_get_home_dir());
+    gchar *cmd = g_strdup_printf("nautilus --new-window %s >/dev/null 2>&1 &", q);
+    gchar *argv[] = { (gchar *)"/bin/sh", (gchar *)"-c", cmd, NULL };
+    g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+    g_free(cmd);
+    g_free(q);
+}
+
+static void ctx_toggle_fullscreen(GtkMenuItem *item, gpointer data) {
+    (void)item;
+    MarkazApp *app = (MarkazApp *)data;
+    if (!app || !app->window) return;
+    GdkWindow *gw = gtk_widget_get_window(app->window);
+    gboolean is_fs = gw && (gdk_window_get_state(gw) & GDK_WINDOW_STATE_FULLSCREEN);
+    if (is_fs) gtk_window_unfullscreen(GTK_WINDOW(app->window));
+    else       gtk_window_fullscreen(GTK_WINDOW(app->window));
+}
+
+static void ctx_toggle_readonly(GtkMenuItem *item, gpointer data) {
+    (void)item;
+    MarkazApp *app = (MarkazApp *)data;
+    VteTerminal *term = get_active_terminal(app);
+    if (!term) return;
+    gboolean en = vte_terminal_get_input_enabled(term);
+    vte_terminal_set_input_enabled(term, !en);
+}
+
+static void ctx_send_sigint(GtkMenuItem *item, gpointer data) {
+    (void)item;
+    MarkazApp *app = (MarkazApp *)data;
+    VteTerminal *term = get_active_terminal(app);
+    if (!term) return;
+    vte_terminal_feed_child(term, "\x03", 1);
+}
+
+static void ctx_save_output(GtkMenuItem *item, gpointer data) {
+    (void)item;
+    MarkazApp *app = (MarkazApp *)data;
+    VteTerminal *term = get_active_terminal(app);
+    if (!term) return;
+    GtkWidget *dlg = gtk_file_chooser_dialog_new(
+        "Save Terminal Output", GTK_WINDOW(app->window), GTK_FILE_CHOOSER_ACTION_SAVE,
+        "Cancel", GTK_RESPONSE_CANCEL, "Save", GTK_RESPONSE_ACCEPT, NULL);
+    gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(dlg), TRUE);
+    gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dlg), "markaz-output.txt");
+    if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT) {
+        char *fn = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
+        if (fn) {
+            GFile *gf = g_file_new_for_path(fn);
+            GFileOutputStream *os = g_file_replace(gf, NULL, FALSE, G_FILE_CREATE_NONE, NULL, NULL);
+            if (os) {
+                vte_terminal_write_contents_sync(term, G_OUTPUT_STREAM(os), VTE_WRITE_DEFAULT, NULL, NULL);
+                g_output_stream_close(G_OUTPUT_STREAM(os), NULL, NULL);
+                g_object_unref(os);
+            }
+            g_object_unref(gf);
+            g_free(fn);
+        }
+    }
+    gtk_widget_destroy(dlg);
+}
+
+/* Continuous Drag-to-Scroll Selection: keeps selection alive & extends smoothly through scrollback */
+typedef struct {
+    GtkWidget *term_w;
+    gboolean selecting;
+    double last_x;
+    double last_y;
+    guint timer_id;
+} MkzDragState;
+
+static gboolean mkz_drag_autoscroll_tick(gpointer d) {
+    MkzDragState *ds = (MkzDragState *)d;
+    if (!ds->selecting || !GTK_IS_WIDGET(ds->term_w)) {
+        ds->timer_id = 0;
+        return G_SOURCE_REMOVE;
+    }
+    GtkAdjustment *vadj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(ds->term_w));
+    if (!vadj) return G_SOURCE_CONTINUE;
+
+    int ah = gtk_widget_get_allocated_height(ds->term_w);
+    double val = gtk_adjustment_get_value(vadj);
+    double lo  = gtk_adjustment_get_lower(vadj);
+    double hi  = gtk_adjustment_get_upper(vadj) - gtk_adjustment_get_page_size(vadj);
+    double step = 0.0;
+    double synth_y = ds->last_y;
+
+    if (ds->last_y <= 22.0 && val > lo) {
+        step = (ds->last_y < 0.0) ? -3.0 : -1.5;
+        synth_y = 2.0;
+    } else if (ds->last_y >= (double)(ah - 22) && val < hi) {
+        step = (ds->last_y > (double)ah) ? 3.0 : 1.5;
+        synth_y = (double)(ah - 3);
+    }
+
+    if (step != 0.0) {
+        double nv = val + step;
+        if (nv < lo) nv = lo;
+        if (nv > hi) nv = hi;
+        gtk_adjustment_set_value(vadj, nv);
+
+        GdkWindow *gw = gtk_widget_get_window(ds->term_w);
+        if (gw) {
+            GdkEvent *ev = gdk_event_new(GDK_MOTION_NOTIFY);
+            ev->motion.window = g_object_ref(gw);
+            ev->motion.send_event = TRUE;
+            ev->motion.time = GDK_CURRENT_TIME;
+            ev->motion.x = ds->last_x;
+            ev->motion.y = synth_y;
+            ev->motion.state = GDK_BUTTON1_MASK;
+            GdkDisplay *dp = gdk_window_get_display(gw);
+            GdkSeat *seat = dp ? gdk_display_get_default_seat(dp) : NULL;
+            if (seat) gdk_event_set_device(ev, gdk_seat_get_pointer(seat));
+            gtk_widget_event(ds->term_w, ev);
+            gdk_event_free(ev);
+        }
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static gboolean on_mkz_drag_press(GtkWidget *w, GdkEventButton *ev, gpointer d) {
+    (void)w;
+    MkzDragState *ds = (MkzDragState *)d;
+    if (ev->button == 1) {
+        ds->selecting = TRUE;
+        ds->last_x = ev->x;
+        ds->last_y = ev->y;
+        if (!ds->timer_id) ds->timer_id = g_timeout_add(35, mkz_drag_autoscroll_tick, ds);
+    }
+    return FALSE;
+}
+
+static gboolean on_mkz_drag_motion(GtkWidget *w, GdkEventMotion *ev, gpointer d) {
+    (void)w;
+    MkzDragState *ds = (MkzDragState *)d;
+    if (ev->state & GDK_BUTTON1_MASK) {
+        ds->selecting = TRUE;
+        ds->last_x = ev->x;
+        ds->last_y = ev->y;
+    }
+    return FALSE;
+}
+
+static gboolean on_mkz_drag_release(GtkWidget *w, GdkEventButton *ev, gpointer d) {
+    (void)w;
+    MkzDragState *ds = (MkzDragState *)d;
+    if (ev->button == 1) {
+        ds->selecting = FALSE;
+        if (ds->timer_id) { g_source_remove(ds->timer_id); ds->timer_id = 0; }
+    }
+    return FALSE;
+}
+
+static void on_mkz_drag_destroy(GtkWidget *w, gpointer d) {
+    (void)w;
+    MkzDragState *ds = (MkzDragState *)d;
+    ds->selecting = FALSE;
+    if (ds->timer_id) { g_source_remove(ds->timer_id); ds->timer_id = 0; }
+    g_free(ds);
+}
+
+static void mkz_attach_drag_scroll(GtkWidget *term_w, GtkWidget *scrolled) {
+    if (scrolled && GTK_IS_SCROLLED_WINDOW(scrolled)) {
+        gtk_scrolled_window_set_kinetic_scrolling(GTK_SCROLLED_WINDOW(scrolled), FALSE);
+    }
+    MkzDragState *ds = g_new0(MkzDragState, 1);
+    ds->term_w = term_w;
+    gtk_widget_add_events(term_w, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
+    g_signal_connect(term_w, "button-press-event",   G_CALLBACK(on_mkz_drag_press),   ds);
+    g_signal_connect(term_w, "motion-notify-event",  G_CALLBACK(on_mkz_drag_motion),  ds);
+    g_signal_connect(term_w, "button-release-event", G_CALLBACK(on_mkz_drag_release), ds);
+    g_signal_connect(term_w, "destroy",              G_CALLBACK(on_mkz_drag_destroy), ds);
+}
+
 static void add_menu_entry(GtkWidget *menu, const char *label, const char *accel, GCallback cb, gpointer data) {
     GtkWidget *mi = gtk_menu_item_new();
     GtkWidget *hb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 24);
@@ -289,14 +504,25 @@ static gboolean on_button_press(GtkWidget *widget, GdkEventButton *ev, gpointer 
         add_menu_entry(menu, "Paste",        "Ctrl+Shift+V", G_CALLBACK(ctx_paste), app);
         add_menu_entry(menu, "Select All",   NULL,           G_CALLBACK(ctx_select_all), app);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-        add_menu_entry(menu, "New Tab",      "Ctrl+Shift+T", G_CALLBACK(ctx_new_tab), app);
-        add_menu_entry(menu, "Close Tab",    "Ctrl+Shift+W", G_CALLBACK(ctx_close_tab), app);
+        add_menu_entry(menu, "New Tab",               "Ctrl+Shift+T", G_CALLBACK(ctx_new_tab), app);
+        add_menu_entry(menu, "New Window",            NULL,           G_CALLBACK(ctx_new_window), app);
+        add_menu_entry(menu, "Open File Manager Here",NULL,           G_CALLBACK(ctx_open_fm_here), app);
+        add_menu_entry(menu, "Close Tab",             "Ctrl+Shift+W", G_CALLBACK(ctx_close_tab), app);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-        add_menu_entry(menu, "Zoom In",      "Ctrl++",       G_CALLBACK(ctx_zoom_in), app);
-        add_menu_entry(menu, "Zoom Out",     "Ctrl+-",       G_CALLBACK(ctx_zoom_out), app);
-        add_menu_entry(menu, "Reset Zoom",   "Ctrl+0",       G_CALLBACK(ctx_zoom_reset), app);
+        VteTerminal *_cur_t = get_active_terminal(app);
+        GdkWindow *_gw = app->window ? gtk_widget_get_window(app->window) : NULL;
+        gboolean _is_fs = _gw && (gdk_window_get_state(_gw) & GDK_WINDOW_STATE_FULLSCREEN);
+        gboolean _is_ro = _cur_t && !vte_terminal_get_input_enabled(_cur_t);
+        add_menu_entry(menu, _is_fs ? "Exit Fullscreen" : "Fullscreen", "F11", G_CALLBACK(ctx_toggle_fullscreen), app);
+        add_menu_entry(menu, _is_ro ? "Read-Only: ON" : "Read-Only: OFF", NULL, G_CALLBACK(ctx_toggle_readonly), app);
+        add_menu_entry(menu, "Send Interrupt",        "Ctrl+C",       G_CALLBACK(ctx_send_sigint), app);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-        add_menu_entry(menu, "Clear Screen", NULL,           G_CALLBACK(ctx_clear), app);
+        add_menu_entry(menu, "Zoom In",               "Ctrl++",       G_CALLBACK(ctx_zoom_in), app);
+        add_menu_entry(menu, "Zoom Out",              "Ctrl+-",       G_CALLBACK(ctx_zoom_out), app);
+        add_menu_entry(menu, "Reset Zoom",            "Ctrl+0",       G_CALLBACK(ctx_zoom_reset), app);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+        add_menu_entry(menu, "Save Output...",        NULL,           G_CALLBACK(ctx_save_output), app);
+        add_menu_entry(menu, "Clear Screen",          NULL,           G_CALLBACK(ctx_clear), app);
 
         gtk_widget_show_all(menu);
         gtk_menu_popup_at_pointer(GTK_MENU(menu), (const GdkEvent *)ev);
@@ -330,7 +556,8 @@ static gboolean on_key_press(GtkWidget *widget, GdkEventKey *ev, gpointer user_d
             ctx_close_tab(NULL, app);
             return TRUE;
         }
-        if (ev->keyval == GDK_KEY_plus || ev->keyval == GDK_KEY_equal) {
+        if (ev->keyval == GDK_KEY_F11) { ctx_toggle_fullscreen(NULL, app); return TRUE; }
+    if (ev->keyval == GDK_KEY_plus || ev->keyval == GDK_KEY_equal) {
             zoom_terminal(term, 0.1, FALSE);
             return TRUE;
         }
@@ -398,6 +625,7 @@ static void add_terminal_tab(MarkazApp *app, const char *workdir, char **cmd_arg
     GtkWidget *scrolled = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolled), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_container_add(GTK_CONTAINER(scrolled), term_w);
+    mkz_attach_drag_scroll(term_w, scrolled);
 
     g_object_set_data(G_OBJECT(term), "markaz-scrolled", scrolled);
     g_signal_connect(term_w, "child-exited", G_CALLBACK(on_child_exited), app);

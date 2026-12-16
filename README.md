@@ -20,4 +20,4 @@ Official custom app repository for **Hikmah OS 2.0 (Zahida)** (`.hik` packages).
 | **Hikmah Start Menu** | `hikmah-startmenu` | `2.9.1` | System | `pool/hikmah-startmenu_2.9.1_amd64.hik` | 58 KB |
 | **Hikmah Store** | `hikmah-store` | `1.0.1` | System | `pool/hikmah-store_1.0.1_amd64.hik` | 18 KB |
 | **Hikmah Taskbar** | `hikmah-taskbar` | `2.9.1` | System | `pool/hikmah-taskbar_2.9.1_amd64.hik` | 71 KB |
-| **Markaz Terminal** | `markaz` | `2.0.1` | System | `pool/markaz_2.0.1_amd64.hik` | 9 KB |
+| **Markaz Terminal** | `markaz` | `2.1.0` | Utilities | `pool/markaz_2.1.0_amd64.hik` | 10 KB |

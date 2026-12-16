@@ -1,12 +1,12 @@
 {
   "id": "markaz",
   "name": "Markaz Terminal",
-  "version": "2.0.1",
-  "category": "System",
+  "version": "2.1.0",
+  "category": "Utilities",
   "arch": "amd64",
-  "description": "Custom Native Terminal with Unified Hikmah OS Context Menu",
-  "package": "pool/markaz_2.0.1_amd64.hik",
+  "description": "Native C/VTE Terminal with Continuous Drag-Scroll Selection, Open Folder Here, Fullscreen, Read-Only & Save Output",
+  "package": "pool/markaz_2.1.0_amd64.hik",
   "icon": "",
-  "size_bytes": 9640,
-  "sha256": "88fc5af73f271734f0483bc154e9d809cbd64965b11a61a269d249a6f1789bfe"
+  "size_bytes": 10980,
+  "sha256": "cdd28b573e7e41956f70bb67f90225020e710da94f95c010f5ae4b2dad6291be"
 }
