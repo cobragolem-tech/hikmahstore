@@ -68,6 +68,9 @@ static void apply_css(GreeterApp *a) {
         "  border-color: rgba(56,189,248,0.55); }\n"
         "button.hg-key:active, button.hg-key-on {\n"
         "  background-color: #0284c7; color: #fff; border-color: #38bdf8; }\n"
+        ".hg-menu-card { background-color: rgba(15,23,42,0.96);\n"
+        "  border: 1px solid rgba(255,255,255,0.20); border-radius: 13px;\n"
+        "  padding: 6px; box-shadow: 0 14px 36px rgba(0,0,0,0.65); }\n"
         "button:focus { outline: none; }\n";
     a->css_prov = gtk_css_provider_new();
     gtk_css_provider_load_from_data(a->css_prov, css, -1, NULL);
@@ -128,8 +131,7 @@ static gboolean on_bg_draw(GtkWidget *w, cairo_t *cr, gpointer d) {
         snprintf(tb, sizeof(tb), "%d:%02d", hr, tm_n.tm_min);
         strftime(db, sizeof(db), "%A, %B %-d", &tm_n);
 
-        double ent_off = (1.0 - pow(a->lock_fade, 2.0)) * 22.0;
-        double cx = aw * 0.5, cy = ah * 0.27 + sy + ent_off;
+        double cx = aw * 0.5, cy = ah * 0.27 + sy;
         double csz = fmax(64.0, fmin(108.0, ah * 0.135));
         draw_ctext(cr, tb, cx, cy, csz, true, al);
         draw_ctext(cr, db, cx, cy + 42.0, fmax(18.0, ah * 0.028), false, al * 0.92);
@@ -145,29 +147,52 @@ static gboolean on_bg_draw(GtkWidget *w, cairo_t *cr, gpointer d) {
 
 static gboolean on_avatar_draw(GtkWidget *w, cairo_t *cr, gpointer d) {
     GreeterApp *a = (GreeterApp *)d;
-    int sz = gtk_widget_get_allocated_width(w);
-    double r = sz * 0.5 - 3.0, cx = sz * 0.5, cy = sz * 0.5;
-    cairo_save(cr); cairo_arc(cr, cx, cy, r, 0, 2.0 * M_PI); cairo_clip(cr);
+    int aw = gtk_widget_get_allocated_width(w);
+    int ah = gtk_widget_get_allocated_height(w);
+    double cx = aw * 0.5;
+    double cy = ah * 0.5 - 2.0;
+    double r  = 60.0;
+
+    /* Clean soft drop shadow, ZERO white border ring */
+    cairo_pattern_t *sh = cairo_pattern_create_radial(cx, cy + 6.0, r * 0.72, cx, cy + 6.0, r + 14.0);
+    cairo_pattern_add_color_stop_rgba(sh, 0.0, 0.0, 0.0, 0.0, 0.58);
+    cairo_pattern_add_color_stop_rgba(sh, 0.72, 0.0, 0.0, 0.0, 0.24);
+    cairo_pattern_add_color_stop_rgba(sh, 1.0, 0.0, 0.0, 0.0, 0.0);
+    cairo_set_source(cr, sh);
+    cairo_arc(cr, cx, cy + 6.0, r + 14.0, 0, 2.0 * M_PI);
+    cairo_fill(cr);
+    cairo_pattern_destroy(sh);
+
+    cairo_save(cr);
+    cairo_arc(cr, cx, cy, r, 0, 2.0 * M_PI);
+    cairo_clip(cr);
     if (a->avatar_surf) {
-        cairo_set_source_surface(cr, a->avatar_surf, 0, 0); cairo_paint(cr);
+        cairo_set_source_surface(cr, a->avatar_surf, cx - r, cy - r);
+        cairo_paint(cr);
     } else {
-        cairo_pattern_t *pg = cairo_pattern_create_linear(0, 0, sz, sz);
-        cairo_pattern_add_color_stop_rgb(pg, 0, 0.12, 0.36, 0.68);
-        cairo_pattern_add_color_stop_rgb(pg, 1, 0.06, 0.16, 0.34);
-        cairo_set_source(cr, pg); cairo_paint(cr); cairo_pattern_destroy(pg);
+        cairo_pattern_t *pg = cairo_pattern_create_linear(cx - r, cy - r, cx + r, cy + r);
+        cairo_pattern_add_color_stop_rgb(pg, 0.0, 0.10, 0.38, 0.74);
+        cairo_pattern_add_color_stop_rgb(pg, 1.0, 0.05, 0.16, 0.36);
+        cairo_set_source(cr, pg);
+        cairo_paint(cr);
+        cairo_pattern_destroy(pg);
+
         const char *dn = (a->user_cnt > 0) ? a->users[a->cur_user].display_name : "H";
         char ini[2] = { (char)toupper((unsigned char)(dn[0] ? dn[0] : 'H')), '\0' };
         cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
-        cairo_set_font_size(cr, sz * 0.42);
-        cairo_text_extents_t ex; cairo_text_extents(cr, ini, &ex);
-        cairo_set_source_rgba(cr, 0.95, 0.98, 1.0, 0.94);
-        cairo_move_to(cr, cx - ex.width * 0.5 - ex.x_bearing,
-                      cy - ex.height * 0.5 - ex.y_bearing);
+        cairo_set_font_size(cr, 54.0);
+        cairo_text_extents_t ex;
+        cairo_text_extents(cr, ini, &ex);
+        double tx = cx - ex.width * 0.5 - ex.x_bearing;
+        double ty = cy - ex.height * 0.5 - ex.y_bearing;
+        cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.30);
+        cairo_move_to(cr, tx, ty + 2.0);
+        cairo_show_text(cr, ini);
+        cairo_set_source_rgba(cr, 0.96, 0.98, 1.0, 0.96);
+        cairo_move_to(cr, tx, ty);
         cairo_show_text(cr, ini);
     }
     cairo_restore(cr);
-    cairo_arc(cr, cx, cy, r, 0, 2.0 * M_PI);
-    cairo_set_source_rgba(cr, 1, 1, 1, 0.36); cairo_set_line_width(cr, 2.2); cairo_stroke(cr);
     return FALSE;
 }
 
@@ -291,13 +316,6 @@ static void start_session(GreeterApp *a) {
 static gboolean on_anim_tick(gpointer d) {
     GreeterApp *a = (GreeterApp *)d;
     bool draw = false;
-    if (a->lock_fade < 1.0) {
-        a->lock_fade += 0.08;
-        if (a->lock_fade >= 1.0) a->lock_fade = 1.0;
-        double ease = 1.0 - pow(1.0 - a->lock_fade, 3.0);
-        gtk_widget_set_opacity(a->win, ease);
-        draw = true;
-    }
     if (!a->dragging && fabs(a->curtain_target - a->curtain_prog) > 0.002) {
         a->curtain_prog += (a->curtain_target - a->curtain_prog) * 0.22;
         if (fabs(a->curtain_target - a->curtain_prog) <= 0.004)
@@ -343,7 +361,6 @@ static gboolean on_anim_tick(gpointer d) {
         double op = fmax(0.0, 1.0 - a->unlock_fade * 1.4);
         gtk_widget_set_opacity(a->auth_box, op);
         gtk_widget_set_opacity(a->bottom_bar, op);
-        if (g_lock_mode) gtk_widget_set_opacity(a->win, fmax(0.0, 1.0 - a->unlock_fade));
         draw = true;
         if (a->unlock_fade >= 1.0) {
             a->unlock_fade = 1.0;
@@ -607,8 +624,28 @@ static void show_pop(GtkButton *b, gpointer p) {
 
 static void on_upick(GtkButton *b, gpointer d) {
     GreeterApp *a = (GreeterApp *)d;
-    gtk_popover_popdown(GTK_POPOVER(a->user_pop));
-    select_user(a, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "ui")));
+    int idx = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "ui"));
+    if (a->user_pop) gtk_widget_hide(a->user_pop);
+    if (idx < 0 || idx >= a->user_cnt) return;
+    if (g_lock_mode && idx != 0) {
+        char cmd[192];
+        snprintf(cmd, sizeof(cmd), "dm-tool switch-to-user '%s' >/dev/null 2>&1 &", a->users[idx].username);
+        release_lock_grab();
+        (void)system(cmd);
+        gtk_main_quit();
+        return;
+    }
+    select_user(a, idx);
+    open_signin(a);
+}
+
+static void on_toggle_user_menu(GtkButton *b, gpointer d) {
+    (void)b;
+    GreeterApp *a = (GreeterApp *)d;
+    a->last_activity = time(NULL);
+    if (!a->user_pop) return;
+    if (gtk_widget_get_visible(a->user_pop)) gtk_widget_hide(a->user_pop);
+    else gtk_widget_show_all(a->user_pop);
 }
 
 
@@ -619,9 +656,10 @@ static void select_user(GreeterApp *a, int idx) {
     gtk_label_set_text(GTK_LABEL(a->lbl_user_name), u->display_name);
     char sub[96]; snprintf(sub, sizeof(sub), "@%s  •  Hikmah OS 2.0", u->username);
     gtk_label_set_text(GTK_LABEL(a->lbl_user_sub), sub);
-    if (a->lbl_users_btn) gtk_label_set_text(GTK_LABEL(a->lbl_users_btn), u->display_name);
+    if (a->lbl_users_btn && a->user_cnt <= 1) gtk_label_set_text(GTK_LABEL(a->lbl_users_btn), u->username);
     if (a->avatar_surf) { cairo_surface_destroy(a->avatar_surf); a->avatar_surf = NULL; }
     a->avatar_surf = hg_load_avatar_surface(u->image_path, 120);
+    gtk_widget_show(a->avatar_da);
     gtk_widget_queue_draw(a->avatar_da);
     for (int s = 0; u->session_key[0] && s < a->sess_cnt; s++) {
         if (!strcmp(a->sessions[s].key, u->session_key)) {
@@ -650,7 +688,6 @@ int main(int argc, char **argv) {
     static GreeterApp app;
     memset(&app, 0, sizeof(app));
     app.last_activity = time(NULL);
-    app.lock_fade = g_lock_mode ? 0.0 : 1.0;
 
     if (!g_preview && !g_lock_mode) {
         app.greeter = lightdm_greeter_new();
@@ -708,7 +745,7 @@ int main(int argc, char **argv) {
     gtk_widget_set_valign(app.auth_box, GTK_ALIGN_CENTER);
     gtk_widget_set_margin_bottom(app.auth_box, 54);
     app.avatar_da = gtk_drawing_area_new();
-    gtk_widget_set_size_request(app.avatar_da, 120, 120);
+    gtk_widget_set_size_request(app.avatar_da, 148, 148);
     gtk_widget_set_halign(app.avatar_da, GTK_ALIGN_CENTER);
     g_signal_connect(app.avatar_da, "draw", G_CALLBACK(on_avatar_draw), &app);
 
@@ -769,25 +806,41 @@ int main(int argc, char **argv) {
     g_signal_connect(app.btn_back, "clicked", G_CALLBACK(on_bk), &app);
     gtk_box_pack_start(GTK_BOX(app.bottom_bar), app.btn_back, FALSE, FALSE, 0);
 
-    if (app.user_cnt > 1) {
+    /* Bottom-Left User Button: Single user -> username | Multi-user -> "Users  >" + Right-Side Popup */
+    if (app.user_cnt == 1) {
+        GtkWidget *upill = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 7);
+        hg_add_cls(upill, "hg-stat");
+        app.lbl_users_btn = gtk_label_new(app.users[0].username);
+        gtk_box_pack_start(GTK_BOX(upill), hg_make_icon_widget(HG_IC_USER, 16, &app), FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(upill), app.lbl_users_btn, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(app.bottom_bar), upill, FALSE, FALSE, 0);
+    } else if (app.user_cnt > 1) {
         app.btn_users = gtk_button_new();
-        gtk_widget_set_can_focus(app.btn_users, FALSE); hg_add_cls(app.btn_users, "hg-bbtn");
+        gtk_widget_set_can_focus(app.btn_users, FALSE);
+        hg_add_cls(app.btn_users, "hg-bbtn");
         GtkWidget *uh = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 7);
-        app.lbl_users_btn = gtk_label_new(app.users[0].display_name);
+        app.lbl_users_btn = gtk_label_new("Users  >");
         gtk_box_pack_start(GTK_BOX(uh), hg_make_icon_widget(HG_IC_USER, 16, &app), FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(uh), app.lbl_users_btn, FALSE, FALSE, 0);
         gtk_container_add(GTK_CONTAINER(app.btn_users), uh);
-        app.user_pop = gtk_popover_new(app.btn_users); hg_add_cls(app.user_pop, "hg-pop");
-        GtkWidget *uv = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+        gtk_box_pack_start(GTK_BOX(app.bottom_bar), app.btn_users, FALSE, FALSE, 0);
+
+        app.user_pop = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+        gtk_widget_set_halign(app.user_pop, GTK_ALIGN_START);
+        gtk_widget_set_valign(app.user_pop, GTK_ALIGN_END);
+        gtk_widget_set_margin_start(app.user_pop, 156);
+        gtk_widget_set_margin_bottom(app.user_pop, 14);
+        hg_add_cls(app.user_pop, "hg-menu-card");
         for (int i = 0; i < app.user_cnt; i++) {
-            GtkWidget *ui = hg_make_pop_item(HG_IC_USER, app.users[i].display_name, false, &app);
+            char ulbl[128];
+            snprintf(ulbl, sizeof(ulbl), "%s (@%s)", app.users[i].display_name, app.users[i].username);
+            GtkWidget *ui = hg_make_pop_item(HG_IC_USER, ulbl, false, &app);
             g_object_set_data(G_OBJECT(ui), "ui", GINT_TO_POINTER(i));
             g_signal_connect(ui, "clicked", G_CALLBACK(on_upick), &app);
-            gtk_box_pack_start(GTK_BOX(uv), ui, FALSE, FALSE, 0);
+            gtk_box_pack_start(GTK_BOX(app.user_pop), ui, FALSE, FALSE, 0);
         }
-        gtk_container_add(GTK_CONTAINER(app.user_pop), uv);
-        g_signal_connect(app.btn_users, "clicked", G_CALLBACK(show_pop), app.user_pop);
-        gtk_box_pack_start(GTK_BOX(app.bottom_bar), app.btn_users, FALSE, FALSE, 0);
+        gtk_overlay_add_overlay(GTK_OVERLAY(app.overlay), app.user_pop);
+        g_signal_connect(app.btn_users, "clicked", G_CALLBACK(on_toggle_user_menu), &app);
     }
 
     /* Session switcher removed */
@@ -828,9 +881,9 @@ int main(int argc, char **argv) {
     gtk_overlay_add_overlay(GTK_OVERLAY(app.overlay), app.bottom_bar);
     gtk_container_add(GTK_CONTAINER(app.win), app.overlay);
 
-    if (g_lock_mode) gtk_widget_set_opacity(app.win, 0.0);
     gtk_widget_show_all(app.win);
-    gtk_widget_hide(app.auth_box); gtk_widget_hide(app.osk_box); gtk_widget_hide(app.spinner);
+    gtk_widget_hide(app.auth_box);
+    if (app.user_pop) gtk_widget_hide(app.user_pop); gtk_widget_hide(app.osk_box); gtk_widget_hide(app.spinner);
     gtk_widget_hide(app.lbl_caps); gtk_widget_hide(app.btn_back);
     gtk_widget_set_can_focus(app.pass_entry, FALSE);
     gtk_widget_set_sensitive(app.pass_entry, FALSE);

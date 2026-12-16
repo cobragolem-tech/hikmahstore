@@ -5,7 +5,6 @@ void hg_add_cls(GtkWidget *w, const char *c) {
     gtk_style_context_add_class(gtk_widget_get_style_context(w), c);
 }
 
-/* ==================== BUILT-IN DARK ON-SCREEN KEYBOARD ==================== */
 static void update_osk_labels(GreeterApp *a) {
     static const char *sym[26] = {
         "!","@","#","$","%","^","&","*","(",")",
@@ -102,7 +101,6 @@ GtkWidget *hg_build_osk(GreeterApp *a) {
     return vb;
 }
 
-/* ==================== POPOVER & BUTTON HELPERS ==================== */
 GtkWidget *hg_make_pop_item(HgIconKind ic, const char *tx, bool danger, GreeterApp *a) {
     GtkWidget *b = gtk_button_new();
     gtk_widget_set_can_focus(b, FALSE);
@@ -126,23 +124,64 @@ GtkWidget *hg_make_bar_icon_btn(HgIconKind ic, int px, const char *tip, GreeterA
     return b;
 }
 
-/* ==================== USERS & SESSIONS LOADER ==================== */
-void hg_load_users_and_sessions(GreeterApp *a, bool preview_mode) {
+static void resolve_user_avatar(const char *username, const char *home_dir,
+                                const char *ldm_img, char *out, size_t n) {
+    char cand[7][320];
+    int cnt = 0;
+    snprintf(cand[cnt++], sizeof(cand[0]), "/var/cache/hikmah-greeter/avatars/%s", username);
+    snprintf(cand[cnt++], sizeof(cand[0]), "/var/lib/AccountsService/icons/%s", username);
+    if (ldm_img && ldm_img[0]) snprintf(cand[cnt++], sizeof(cand[0]), "%s", ldm_img);
+    if (home_dir && home_dir[0]) {
+        snprintf(cand[cnt++], sizeof(cand[0]), "%s/.face", home_dir);
+        snprintf(cand[cnt++], sizeof(cand[0]), "%s/.face.icon", home_dir);
+        snprintf(cand[cnt++], sizeof(cand[0]), "%s/.config/hikmah/avatar.png", home_dir);
+        snprintf(cand[cnt++], sizeof(cand[0]), "%s/.config/hikmah/avatar.jpg", home_dir);
+    }
+    out[0] = '\0';
+    for (int i = 0; i < cnt; i++) {
+        struct stat st;
+        if (stat(cand[i], &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && access(cand[i], R_OK) == 0) {
+            snprintf(out, n, "%s", cand[i]);
+            return;
+        }
+    }
+}
+
+static bool is_login_shell(const char *sh) {
+    if (!sh || !sh[0]) return false;
+    return !strstr(sh, "nologin") && !strstr(sh, "/false") && !strstr(sh, "/sync");
+}
+
+static void fill_pw_user(HgUserInfo *u, const struct passwd *pw) {
+    memset(u, 0, sizeof(*u));
+    const char *un = (pw && pw->pw_name && pw->pw_name[0]) ? pw->pw_name : "user";
+    snprintf(u->username, sizeof(u->username), "%s", un);
+    const char *dn = (pw && pw->pw_gecos && pw->pw_gecos[0]) ? pw->pw_gecos : un;
+    snprintf(u->display_name, sizeof(u->display_name), "%s", dn);
+    char *c = strchr(u->display_name, ',');
+    if (c) *c = '\0';
+    if (!u->display_name[0]) snprintf(u->display_name, sizeof(u->display_name), "%s", un);
+    resolve_user_avatar(un, pw ? pw->pw_dir : NULL, NULL, u->image_path, sizeof(u->image_path));
+}
+
+void hg_load_users_and_sessions(GreeterApp *a, bool local_mode) {
     a->user_cnt = 0;
     a->sess_cnt = 0;
 
-    if (preview_mode) {
-        struct passwd *pw = getpwuid(getuid());
-        HgUserInfo *u = &a->users[a->user_cnt++];
-        memset(u, 0, sizeof(*u));
-        snprintf(u->username, sizeof(u->username), "%s", pw ? pw->pw_name : "raza");
-        snprintf(u->display_name, sizeof(u->display_name), "%s",
-                 (pw && pw->pw_gecos && pw->pw_gecos[0]) ? pw->pw_gecos : u->username);
-        char *c = strchr(u->display_name, ',');
-        if (c) *c = '\0';
-        snprintf(u->image_path, sizeof(u->image_path), "%s/.face", pw ? pw->pw_dir : "");
+    if (local_mode) {
+        uid_t my_uid = getuid();
+        struct passwd *me = getpwuid(my_uid);
+        if (me) fill_pw_user(&a->users[a->user_cnt++], me);
+        setpwent();
+        struct passwd *pw;
+        while ((pw = getpwent()) != NULL && a->user_cnt < HG_MAX_USERS) {
+            if (pw->pw_uid < 1000 || pw->pw_uid >= 60000 || pw->pw_uid == my_uid) continue;
+            if (!is_login_shell(pw->pw_shell)) continue;
+            fill_pw_user(&a->users[a->user_cnt++], pw);
+        }
+        endpwent();
         snprintf(a->sessions[0].key,  sizeof(a->sessions[0].key),  "xfce");
-        snprintf(a->sessions[0].name, sizeof(a->sessions[0].name), "Hikmah OS (XFCE)");
+        snprintf(a->sessions[0].name, sizeof(a->sessions[0].name), "Hikmah OS");
         a->sess_cnt = 1;
         return;
     }
@@ -157,9 +196,11 @@ void hg_load_users_and_sessions(GreeterApp *a, bool preview_mode) {
         const char *im = lightdm_user_get_image(lu);
         const char *bg = lightdm_user_get_background(lu);
         const char *sk = lightdm_user_get_session(lu);
-        snprintf(u->username,     sizeof(u->username),     "%s", un ? un : "user");
-        snprintf(u->display_name, sizeof(u->display_name), "%s", (dn && dn[0]) ? dn : u->username);
-        if (im) snprintf(u->image_path,  sizeof(u->image_path),  "%s", im);
+        const char *hd = lightdm_user_get_home_directory(lu);
+        const char *safe_un = (un && un[0]) ? un : "user";
+        snprintf(u->username,     sizeof(u->username),     "%s", safe_un);
+        snprintf(u->display_name, sizeof(u->display_name), "%s", (dn && dn[0]) ? dn : safe_un);
+        resolve_user_avatar(safe_un, hd, im, u->image_path, sizeof(u->image_path));
         if (bg) snprintf(u->bg_path,     sizeof(u->bg_path),     "%s", bg);
         if (sk) snprintf(u->session_key, sizeof(u->session_key), "%s", sk);
     }

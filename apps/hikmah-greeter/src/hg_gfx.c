@@ -1,10 +1,22 @@
 #include "hikmah-greeter.h"
 
 void hg_find_best_wallpaper(const HgUserInfo *u, char *out, size_t n) {
+    /* 1. Dedicated Lock Screen Wallpaper chosen in Hikmah Settings */
+    if (access("/var/cache/hikmah-greeter/lock-wallpaper", R_OK) == 0) {
+        snprintf(out, n, "/var/cache/hikmah-greeter/lock-wallpaper");
+        return;
+    }
+    /* 2. Synced current desktop wallpaper */
+    if (access("/var/cache/hikmah-greeter/current-wallpaper", R_OK) == 0) {
+        snprintf(out, n, "/var/cache/hikmah-greeter/current-wallpaper");
+        return;
+    }
+    /* 3. LightDM per-user background */
     if (u && u->bg_path[0] && access(u->bg_path, R_OK) == 0) {
         snprintf(out, n, "%s", u->bg_path);
         return;
     }
+    /* 4. Default Hikmah OS Bloom Wallpaper & fallbacks */
     static const char *fallbacks[] = {
         "/usr/share/hikmah/wallpapers/hikmah-lock-current.jpg",
         "/usr/share/hikmah/wallpapers/hikmah-lock-current.png",

@@ -18,7 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER              "1.0.4"
+#define HG_VER              "1.0.6"
 #define HG_DEFAULT_WALL     "/usr/share/hikmah/wallpapers/hikmah-lock-default.svg"
 #define HG_MAX_USERS        16
 #define HG_MAX_SESSIONS     16
@@ -126,7 +126,6 @@ typedef struct {
     double drag_start_y;
     double drag_start_prog;
     double shake_phase;
-    double lock_fade;
     double unlock_fade;
     bool unlocking;
     bool auth_busy;
