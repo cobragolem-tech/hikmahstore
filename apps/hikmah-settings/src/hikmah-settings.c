@@ -598,8 +598,10 @@ void hs_apply_app_css(HikmahSettings *hs) {
         "#hs-topbar { padding: 8px 12px; border-bottom: 1px solid rgba(148,163,184,0.18); }\n"
         "#hs-back-btn { padding: 6px 14px; border-radius: 10px; font-weight: 700; font-size: 13px; }\n"
         "#hikmah-settings-win scrollbar { background-color: transparent; border: none; min-width: 7px; min-height: 7px; -GtkScrollbar-has-backward-stepper: 0; -GtkScrollbar-has-forward-stepper: 0; }\n"
-        "#hikmah-settings-win scrollbar trough { background-color: transparent; border: none; min-width: 7px; }\n"
-        "#hikmah-settings-win scrollbar slider { background-color: %s; border: none; border-radius: 4px; min-width: 5px; min-height: 28px; margin: 1px; }\n"
+        "#hikmah-settings-win scrollbar.vertical trough { background-color: transparent; border: none; min-width: 7px; }\n"
+        "#hikmah-settings-win scrollbar.horizontal trough { background-color: transparent; border: none; min-height: 7px; }\n"
+        "#hikmah-settings-win scrollbar.vertical slider { background-color: %s; border: none; border-radius: 4px; min-width: 5px; min-height: 28px; margin: 1px; }\n"
+        "#hikmah-settings-win scrollbar.horizontal slider { background-color: rgba(148,163,184,0.38); border: none; border-radius: 3px; min-width: 28px; min-height: 5px; margin: 1px; }\n"
         "#hikmah-settings-win scrollbar slider:hover, #hikmah-settings-win scrollbar slider:active { background-color: %s; }\n",
         win_bg, fg,
         side_bg, bdr,

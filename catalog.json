@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-16T18:23:01Z",
+  "updated_utc": "2026-12-16T18:35:48Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -127,14 +127,14 @@
     {
       "id": "hikmah-settings",
       "name": "Hikmah Settings",
-      "version": "2.1.8",
+      "version": "2.1.9",
       "category": "System",
       "arch": "amd64",
-      "description": "One UI System Settings (485px Responsive Mode, Back Button, Full-Width List & Live Lock-Wallpaper Sync)",
-      "package": "pool/hikmah-settings_2.1.8_amd64.hik",
+      "description": "One UI System Settings (485px Responsive Mode, Sleek Scrollbars, Back Button & Lock-Wallpaper Sync)",
+      "package": "pool/hikmah-settings_2.1.9_amd64.hik",
       "icon": "",
-      "size_bytes": 56816,
-      "sha256": "1def0b313977dd3c0c04dbc01cf8456a918819cb6944f25ae5f3dd999ae93c49"
+      "size_bytes": 57036,
+      "sha256": "63ec557280a5f22bf0f4e517437693b44e03e834de1c870ef2006394d30a4a15"
     },
     {
       "id": "hikmah-snip",
