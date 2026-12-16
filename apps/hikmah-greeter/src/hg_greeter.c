@@ -1,6 +1,11 @@
 #include "hikmah-greeter.h"
+#include <pthread.h>
+#include <security/pam_appl.h>
 
 static bool g_preview = false;
+static bool g_lock_mode = false;
+static bool g_grabbed = false;
+static int g_grab_tries = 0;
 static char g_pend_pw[256] = "";
 static bool g_has_pend = false;
 
@@ -165,12 +170,111 @@ static gboolean on_avatar_draw(GtkWidget *w, cairo_t *cr, gpointer d) {
     return FALSE;
 }
 
+
+static void apply_visible_cursor(GtkWidget *w, gpointer d) {
+    (void)d;
+    GdkDisplay *dp = gdk_display_get_default();
+    if (!dp) return;
+    GdkCursor *cur = gdk_cursor_new_for_display(dp, GDK_LEFT_PTR);
+    if (!cur) cur = gdk_cursor_new_from_name(dp, "left_ptr");
+    if (!cur) cur = gdk_cursor_new_from_name(dp, "default");
+    if (!cur) return;
+    GdkWindow *rw = gdk_get_default_root_window();
+    if (rw) gdk_window_set_cursor(rw, cur);
+    GdkWindow *ww = gtk_widget_get_window(w);
+    if (ww) gdk_window_set_cursor(ww, cur);
+    g_object_unref(cur);
+}
+
+static gboolean try_grab_seat_cb(gpointer d) {
+    GreeterApp *a = (GreeterApp *)d;
+    if (!g_lock_mode || g_grabbed) return G_SOURCE_REMOVE;
+    GdkWindow *ww = gtk_widget_get_window(a->win);
+    GdkDisplay *dp = gdk_display_get_default();
+    GdkSeat *seat = dp ? gdk_display_get_default_seat(dp) : NULL;
+    if (!ww || !seat) return G_SOURCE_CONTINUE;
+    GdkCursor *cur = gdk_cursor_new_for_display(dp, GDK_LEFT_PTR);
+    GdkGrabStatus st = gdk_seat_grab(seat, ww, GDK_SEAT_CAPABILITY_ALL, TRUE, cur, NULL, NULL, NULL);
+    if (cur) g_object_unref(cur);
+    if (st == GDK_GRAB_SUCCESS) {
+        g_grabbed = true;
+        gdk_window_focus(ww, GDK_CURRENT_TIME);
+        apply_visible_cursor(a->win, NULL);
+        return G_SOURCE_REMOVE;
+    }
+    return (++g_grab_tries > 40) ? G_SOURCE_REMOVE : G_SOURCE_CONTINUE;
+}
+
+static gboolean on_win_mapped(GtkWidget *w, GdkEvent *ev, gpointer d) {
+    (void)ev;
+    apply_visible_cursor(w, NULL);
+    if (g_lock_mode && !g_grabbed) { g_grab_tries = 0; g_timeout_add(40, try_grab_seat_cb, d); }
+    return FALSE;
+}
+
+static void release_lock_grab(void) {
+    if (!g_grabbed) return;
+    GdkDisplay *dp = gdk_display_get_default();
+    GdkSeat *seat = dp ? gdk_display_get_default_seat(dp) : NULL;
+    if (seat) gdk_seat_ungrab(seat);
+    g_grabbed = false;
+}
+
+typedef struct { GreeterApp *app; char user[64]; char pass[256]; bool ok; } PamJob;
+static void fail_pw(GreeterApp *a, const char *msg);
+
+static int pam_conv_fn(int n, const struct pam_message **msg, struct pam_response **resp, void *ud) {
+    if (n <= 0 || !ud) return PAM_CONV_ERR;
+    struct pam_response *r = calloc((size_t)n, sizeof(struct pam_response));
+    if (!r) return PAM_BUF_ERR;
+    for (int i = 0; i < n; i++) {
+        if (msg[i]->msg_style == PAM_PROMPT_ECHO_OFF || msg[i]->msg_style == PAM_PROMPT_ECHO_ON)
+            r[i].resp = strdup((const char *)ud);
+    }
+    *resp = r;
+    return PAM_SUCCESS;
+}
+
+static gboolean on_pam_done_idle(gpointer d) {
+    PamJob *j = (PamJob *)d; GreeterApp *a = j->app; bool ok = j->ok;
+    memset(j->pass, 0, sizeof(j->pass)); free(j);
+    if (ok) {
+        gtk_spinner_stop(GTK_SPINNER(a->spinner)); gtk_widget_hide(a->spinner);
+        gtk_label_set_text(GTK_LABEL(a->lbl_error), "");
+        if (a->osk_visible) { a->osk_visible = false; gtk_widget_hide(a->osk_box); }
+        a->unlocking = true; a->unlock_fade = 0.0;
+    } else fail_pw(a, "Incorrect password. Please try again.");
+    return G_SOURCE_REMOVE;
+}
+
+static void *pam_thread_fn(void *arg) {
+    PamJob *j = (PamJob *)arg;
+    struct pam_conv conv = { pam_conv_fn, j->pass };
+    pam_handle_t *pamh = NULL;
+    const char *svc = (access("/etc/pam.d/hikmah-lock", R_OK) == 0) ? "hikmah-lock" : "login";
+    int rc = pam_start(svc, j->user, &conv, &pamh);
+    if (rc == PAM_SUCCESS) {
+        rc = pam_authenticate(pamh, 0);
+        if (rc == PAM_SUCCESS) pam_acct_mgmt(pamh, 0);
+        pam_end(pamh, rc);
+    }
+    j->ok = (rc == PAM_SUCCESS);
+    memset(j->pass, 0, sizeof(j->pass));
+    g_idle_add(on_pam_done_idle, j);
+    return NULL;
+}
+
 static void start_session(GreeterApp *a) {
-    if (g_preview) { gtk_main_quit(); return; }
-    const char *sk = (a->sess_cnt > 0 && a->cur_sess < a->sess_cnt)
-        ? a->sessions[a->cur_sess].key
-        : (a->user_cnt > 0 && a->users[a->cur_user].session_key[0]
-           ? a->users[a->cur_user].session_key : NULL);
+    if (g_preview || g_lock_mode) { release_lock_grab(); gtk_main_quit(); return; }
+    const char *sk = "xfce";
+    bool has_xfce = false;
+    for (int i = 0; i < a->sess_cnt; i++) {
+        if (strcasecmp(a->sessions[i].key, "xfce") == 0) { has_xfce = true; break; }
+    }
+    if (!has_xfce) {
+        const char *def = lightdm_greeter_get_default_session_hint(a->greeter);
+        sk = (def && def[0]) ? def : ((a->sess_cnt > 0) ? a->sessions[0].key : NULL);
+    }
     GError *err = NULL;
     if (!lightdm_greeter_start_session_sync(a->greeter, sk, &err)) {
         a->unlocking = false; a->unlock_fade = 0.0; a->auth_busy = false;
@@ -200,9 +304,22 @@ static gboolean on_anim_tick(gpointer d) {
             if (!gtk_widget_get_visible(a->auth_box)) gtk_widget_show(a->auth_box);
             gtk_widget_set_opacity(a->auth_box, fmin(1.0, (a->curtain_prog - 0.16) / 0.68));
             if (a->btn_back) gtk_widget_show(a->btn_back);
+            if (a->curtain_target > 0.5 && a->curtain_prog >= 0.90 && !a->entry_ready && !a->auth_busy) {
+                a->entry_ready = true;
+                gtk_widget_set_sensitive(a->pass_entry, TRUE);
+                gtk_widget_set_can_focus(a->pass_entry, TRUE);
+                gtk_widget_grab_focus(a->pass_entry);
+                update_caps(a);
+            }
         } else {
             if (gtk_widget_get_visible(a->auth_box)) gtk_widget_hide(a->auth_box);
             if (a->btn_back) gtk_widget_hide(a->btn_back);
+            if (a->entry_ready) {
+                a->entry_ready = false;
+                gtk_widget_set_can_focus(a->pass_entry, FALSE);
+                gtk_widget_set_sensitive(a->pass_entry, FALSE);
+                gtk_window_set_focus(GTK_WINDOW(a->win), NULL);
+            }
         }
     }
     if (a->shake_phase > 0.0) {
@@ -256,13 +373,16 @@ static gboolean on_status_tick(gpointer d) {
 static void open_signin(GreeterApp *a) {
     a->curtain_target = 1.0; a->last_activity = time(NULL);
     gtk_widget_show(a->auth_box);
-    gtk_widget_grab_focus(a->pass_entry);
     update_caps(a);
 }
 
 static void close_signin(GreeterApp *a) {
     if (a->auth_busy || a->unlocking) return;
     a->curtain_target = 0.0;
+    a->entry_ready = false;
+    gtk_widget_set_can_focus(a->pass_entry, FALSE);
+    gtk_widget_set_sensitive(a->pass_entry, FALSE);
+    gtk_window_set_focus(GTK_WINDOW(a->win), NULL);
     gtk_entry_set_text(GTK_ENTRY(a->pass_entry), "");
     gtk_label_set_text(GTK_LABEL(a->lbl_error), "");
     gtk_style_context_remove_class(gtk_widget_get_style_context(a->pass_row), "hg-pass-err");
@@ -278,6 +398,17 @@ static gboolean on_press(GtkWidget *w, GdkEventButton *ev, gpointer d) {
         a->drag_start_y = ev->y;
         a->drag_start_prog = a->curtain_prog;
         return TRUE;
+    }
+    gtk_window_set_focus(GTK_WINDOW(a->win), NULL);
+    return TRUE;
+}
+static gboolean on_scroll(GtkWidget *w, GdkEventScroll *ev, gpointer d) {
+    (void)w; GreeterApp *a = (GreeterApp *)d;
+    if (a->unlocking) return FALSE;
+    a->last_activity = time(NULL);
+    if (a->curtain_target < 0.5 &&
+        (ev->direction == GDK_SCROLL_UP || ev->direction == GDK_SCROLL_SMOOTH)) {
+        open_signin(a); return TRUE;
     }
     return FALSE;
 }
@@ -326,17 +457,9 @@ static gboolean on_key(GtkWidget *w, GdkEventKey *ev, gpointer d) {
         if (g_preview) { gtk_main_quit(); return TRUE; }
         return TRUE;
     }
-    if (a->curtain_target < 0.5) {
-        open_signin(a);
-        guint32 uc = gdk_keyval_to_unicode(ev->keyval);
-        if (uc >= 32 && uc < 127 && !(ev->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK))) {
-            char ch[2] = { (char)uc, '\0' }; gint pos = -1;
-            gtk_editable_insert_text(GTK_EDITABLE(a->pass_entry), ch, 1, &pos);
-            gtk_editable_set_position(GTK_EDITABLE(a->pass_entry), -1);
-            return TRUE;
-        }
-        if (ev->keyval == GDK_KEY_space || ev->keyval == GDK_KEY_Return ||
-            ev->keyval == GDK_KEY_KP_Enter) return TRUE;
+    if (a->curtain_target < 0.5 || !a->entry_ready) {
+        if (a->curtain_target < 0.5) open_signin(a);
+        return TRUE;
     }
     return FALSE;
 }
@@ -351,7 +474,7 @@ static void fail_pw(GreeterApp *a, const char *msg) {
     gtk_label_set_text(GTK_LABEL(a->lbl_error), msg ? msg : "Incorrect password. Try again.");
     hg_add_cls(a->pass_row, "hg-pass-err");
     a->shake_phase = 1.0;
-    if (!g_preview && a->greeter && a->user_cnt > 0)
+    if (!g_preview && !g_lock_mode && a->greeter && a->user_cnt > 0)
         lightdm_greeter_authenticate(a->greeter, a->users[a->cur_user].username, NULL);
 }
 
@@ -403,6 +526,17 @@ void hg_submit_password(GreeterApp *a) {
     gtk_label_set_text(GTK_LABEL(a->lbl_error), "");
     gtk_widget_set_sensitive(a->pass_entry, FALSE); gtk_widget_hide(a->btn_submit);
     gtk_widget_show(a->spinner); gtk_spinner_start(GTK_SPINNER(a->spinner));
+    if (g_lock_mode) {
+        PamJob *j = calloc(1, sizeof(PamJob));
+        if (!j) { fail_pw(a, "Memory error"); return; }
+        j->app = a;
+        snprintf(j->user, sizeof(j->user), "%s", a->user_cnt > 0 ? a->users[a->cur_user].username : "root");
+        snprintf(j->pass, sizeof(j->pass), "%s", pw);
+        pthread_t th;
+        if (pthread_create(&th, NULL, pam_thread_fn, j) == 0) pthread_detach(th);
+        else { free(j); fail_pw(a, "Auth error"); }
+        return;
+    }
     snprintf(g_pend_pw, sizeof(g_pend_pw), "%s", pw);
     if (g_preview) { g_timeout_add(360, prev_auth_cb, a); return; }
     if (a->waiting_prompt) {
@@ -445,6 +579,12 @@ static void on_pwr_act(GtkButton *b, gpointer d) {
         gtk_label_set_text(GTK_LABEL(a->lbl_error), m); open_signin(a); return;
     }
     if (!ac) return;
+    if (g_lock_mode) {
+        if (!strcmp(ac, "sleep")) (void)system("systemctl suspend >/dev/null 2>&1 &");
+        else if (!strcmp(ac, "restart")) (void)system("systemctl reboot >/dev/null 2>&1 &");
+        else if (!strcmp(ac, "shutdown")) (void)system("systemctl poweroff >/dev/null 2>&1 &");
+        return;
+    }
     if (!strcmp(ac, "sleep")) lightdm_suspend(NULL);
     else if (!strcmp(ac, "restart")) lightdm_restart(NULL);
     else if (!strcmp(ac, "shutdown")) lightdm_shutdown(NULL);
@@ -462,15 +602,6 @@ static void on_upick(GtkButton *b, gpointer d) {
     select_user(a, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "ui")));
 }
 
-static void on_spick(GtkButton *b, gpointer d) {
-    GreeterApp *a = (GreeterApp *)d;
-    gtk_popover_popdown(GTK_POPOVER(a->sess_pop));
-    int i = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "si"));
-    if (i >= 0 && i < a->sess_cnt) {
-        a->cur_sess = i;
-        gtk_label_set_text(GTK_LABEL(a->lbl_sess_btn), a->sessions[i].name);
-    }
-}
 
 static void select_user(GreeterApp *a, int idx) {
     if (idx < 0 || idx >= a->user_cnt) return;
@@ -493,20 +624,25 @@ static void select_user(GreeterApp *a, int idx) {
     gtk_entry_set_text(GTK_ENTRY(a->pass_entry), "");
     gtk_label_set_text(GTK_LABEL(a->lbl_error), "");
     a->waiting_prompt = false; g_has_pend = false;
-    if (!g_preview && a->greeter) {
+    if (!g_preview && !g_lock_mode && a->greeter) {
         lightdm_greeter_cancel_authentication(a->greeter, NULL);
         lightdm_greeter_authenticate(a->greeter, u->username, NULL);
     }
 }
 
 int main(int argc, char **argv) {
-    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--preview")) g_preview = true;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--preview")) g_preview = true;
+        else if (!strcmp(argv[i], "--lock")) g_lock_mode = true;
+    }
+    setenv("XCURSOR_SIZE", "24", 0);
+    if (!g_preview && !g_lock_mode) (void)system("xsetroot -cursor_name left_ptr >/dev/null 2>&1 || true");
     gtk_init(&argc, &argv);
     static GreeterApp app;
     memset(&app, 0, sizeof(app));
     app.last_activity = time(NULL);
 
-    if (!g_preview) {
+    if (!g_preview && !g_lock_mode) {
         app.greeter = lightdm_greeter_new();
         g_signal_connect(app.greeter, "show-prompt", G_CALLBACK(on_ldm_prompt), &app);
         g_signal_connect(app.greeter, "show-message", G_CALLBACK(on_ldm_msg), &app);
@@ -516,11 +652,11 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    hg_load_users_and_sessions(&app, g_preview);
+    hg_load_users_and_sessions(&app, g_preview || g_lock_mode);
     hg_poll_system_status(&app);
     apply_css(&app);
 
-    app.win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    app.win = gtk_window_new(g_lock_mode ? GTK_WINDOW_POPUP : GTK_WINDOW_TOPLEVEL);
     hg_add_cls(app.win, "hg-win");
     gtk_window_set_title(GTK_WINDOW(app.win),
         g_preview ? "Hikmah Lock Screen Preview (ESC / Ctrl+Q)" : "Hikmah Greeter");
@@ -536,19 +672,24 @@ int main(int argc, char **argv) {
         gtk_window_set_decorated(GTK_WINDOW(app.win), FALSE);
         gtk_window_move(GTK_WINDOW(app.win), g.x, g.y);
         gtk_window_set_default_size(GTK_WINDOW(app.win), g.width, g.height);
-        gtk_window_fullscreen(GTK_WINDOW(app.win));
+        gtk_window_set_keep_above(GTK_WINDOW(app.win), TRUE);
+        if (!g_lock_mode) gtk_window_fullscreen(GTK_WINDOW(app.win));
     }
     g_signal_connect(app.win, "destroy", G_CALLBACK(gtk_main_quit), NULL);
+    g_signal_connect(app.win, "realize", G_CALLBACK(apply_visible_cursor), NULL);
+    g_signal_connect(app.win, "map-event", G_CALLBACK(on_win_mapped), &app);
     g_signal_connect(app.win, "key-press-event", G_CALLBACK(on_key), &app);
 
     app.overlay = gtk_overlay_new();
     app.bg_canvas = gtk_drawing_area_new();
     gtk_widget_add_events(app.bg_canvas,
-        GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
+        GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
     g_signal_connect(app.bg_canvas, "draw", G_CALLBACK(on_bg_draw), &app);
     g_signal_connect(app.bg_canvas, "button-press-event", G_CALLBACK(on_press), &app);
     g_signal_connect(app.bg_canvas, "motion-notify-event", G_CALLBACK(on_motion), &app);
     g_signal_connect(app.bg_canvas, "button-release-event", G_CALLBACK(on_release), &app);
+    g_signal_connect(app.bg_canvas, "scroll-event", G_CALLBACK(on_scroll), &app);
+    g_signal_connect(app.bg_canvas, "realize", G_CALLBACK(apply_visible_cursor), NULL);
     gtk_container_add(GTK_CONTAINER(app.overlay), app.bg_canvas);
 
     /* Center Sign-In Card */
@@ -639,26 +780,7 @@ int main(int argc, char **argv) {
         gtk_box_pack_start(GTK_BOX(app.bottom_bar), app.btn_users, FALSE, FALSE, 0);
     }
 
-    if (app.sess_cnt > 1) {
-        app.btn_session = gtk_button_new();
-        gtk_widget_set_can_focus(app.btn_session, FALSE); hg_add_cls(app.btn_session, "hg-bbtn");
-        GtkWidget *sh = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 7);
-        app.lbl_sess_btn = gtk_label_new(app.sessions[0].name);
-        gtk_box_pack_start(GTK_BOX(sh), hg_make_icon_widget(HG_IC_SESSION, 15, &app), FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(sh), app.lbl_sess_btn, FALSE, FALSE, 0);
-        gtk_container_add(GTK_CONTAINER(app.btn_session), sh);
-        app.sess_pop = gtk_popover_new(app.btn_session); hg_add_cls(app.sess_pop, "hg-pop");
-        GtkWidget *sv = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
-        for (int i = 0; i < app.sess_cnt; i++) {
-            GtkWidget *si = hg_make_pop_item(HG_IC_SESSION, app.sessions[i].name, false, &app);
-            g_object_set_data(G_OBJECT(si), "si", GINT_TO_POINTER(i));
-            g_signal_connect(si, "clicked", G_CALLBACK(on_spick), &app);
-            gtk_box_pack_start(GTK_BOX(sv), si, FALSE, FALSE, 0);
-        }
-        gtk_container_add(GTK_CONTAINER(app.sess_pop), sv);
-        g_signal_connect(app.btn_session, "clicked", G_CALLBACK(show_pop), app.sess_pop);
-        gtk_box_pack_start(GTK_BOX(app.bottom_bar), app.btn_session, FALSE, FALSE, 0);
-    }
+    /* Session switcher removed */
 
     app.btn_power = hg_make_bar_icon_btn(HG_IC_POWER, 17, "Power (Sleep / Restart / Shut Down)", &app);
     app.power_pop = gtk_popover_new(app.btn_power); hg_add_cls(app.power_pop, "hg-pop");
@@ -699,6 +821,10 @@ int main(int argc, char **argv) {
     gtk_widget_show_all(app.win);
     gtk_widget_hide(app.auth_box); gtk_widget_hide(app.osk_box); gtk_widget_hide(app.spinner);
     gtk_widget_hide(app.lbl_caps); gtk_widget_hide(app.btn_back);
+    gtk_widget_set_can_focus(app.pass_entry, FALSE);
+    gtk_widget_set_sensitive(app.pass_entry, FALSE);
+    gtk_window_set_focus(GTK_WINDOW(app.win), NULL);
+    apply_visible_cursor(app.win, NULL);
     if (!app.has_battery) gtk_widget_hide(app.box_bat);
     if (app.user_cnt > 0) select_user(&app, 0);
     on_status_tick(&app);
@@ -706,5 +832,6 @@ int main(int argc, char **argv) {
     g_timeout_add(16, on_anim_tick, &app);
     g_timeout_add(2500, on_status_tick, &app);
     gtk_main();
+    release_lock_grab();
     return 0;
 }

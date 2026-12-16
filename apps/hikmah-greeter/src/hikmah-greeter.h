@@ -18,7 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HG_VER              "1.0.0"
+#define HG_VER              "1.0.3"
 #define HG_DEFAULT_WALL     "/usr/share/hikmah/wallpapers/hikmah-lock-default.svg"
 #define HG_MAX_USERS        16
 #define HG_MAX_SESSIONS     16
@@ -131,6 +131,7 @@ typedef struct {
     bool auth_busy;
     bool pass_visible;
     bool waiting_prompt;
+    bool entry_ready;
     time_t last_activity;
 
     /* Live System Status */
