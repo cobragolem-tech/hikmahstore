@@ -594,6 +594,9 @@ void hs_apply_app_css(HikmahSettings *hs) {
         ".hs-err-lbl { font-size: 11.5px; font-weight: 600; color: #ef4444; }\n"
         ".hs-ok-lbl { color: #22c55e; font-weight: 700; }\n"
         "#hs-app-bottom-bar { background-color: transparent; border: none; }\n"
+        "/* hs-v218-topbar */\n"
+        "#hs-topbar { padding: 8px 12px; border-bottom: 1px solid rgba(148,163,184,0.18); }\n"
+        "#hs-back-btn { padding: 6px 14px; border-radius: 10px; font-weight: 700; font-size: 13px; }\n"
         "#hikmah-settings-win scrollbar { background-color: transparent; border: none; min-width: 7px; min-height: 7px; -GtkScrollbar-has-backward-stepper: 0; -GtkScrollbar-has-forward-stepper: 0; }\n"
         "#hikmah-settings-win scrollbar trough { background-color: transparent; border: none; min-width: 7px; }\n"
         "#hikmah-settings-win scrollbar slider { background-color: %s; border: none; border-radius: 4px; min-width: 5px; min-height: 28px; margin: 1px; }\n"
@@ -771,7 +774,7 @@ GtkWidget *hs_wrap_subpage(const char *title, GCallback back_cb, gpointer back_d
     gtk_container_add(GTK_CONTAINER(sc), inner);
 
     GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    GtkWidget *bb = gtk_button_new_with_label("‹ Back");
+    GtkWidget *bb = gtk_button_new_with_label("← Back");
     gtk_style_context_add_class(gtk_widget_get_style_context(bb), "hs-sub-back");
     if (back_cb) g_signal_connect(bb, "clicked", back_cb, back_data);
     GtkWidget *tl = gtk_label_new(title);
@@ -1032,20 +1035,32 @@ static void update_responsive(HikmahSettings *hs) {
     if (hs->narrow_mode) {
         if (hs->mobile_in_detail) {
             gtk_widget_hide(hs->sidebar_wrap);
+            gtk_box_set_child_packing(GTK_BOX(hs->content_split), hs->sidebar_wrap, FALSE, FALSE, 0, GTK_PACK_START);
+            gtk_box_set_child_packing(GTK_BOX(hs->content_split), hs->right_wrap,   TRUE,  TRUE,  0, GTK_PACK_START);
+            if (hs->back_btn)      gtk_widget_show(hs->back_btn);
+            if (hs->top_title_lbl) {
+                gtk_label_set_text(GTK_LABEL(hs->top_title_lbl), hs->active_title[0] ? hs->active_title : "Settings");
+                gtk_widget_show(hs->top_title_lbl);
+            }
             gtk_widget_show(hs->top_bar);
             gtk_widget_show(hs->right_wrap);
-            if (hs->top_title_lbl) gtk_label_set_text(GTK_LABEL(hs->top_title_lbl), hs->active_title);
         } else {
             gtk_widget_hide(hs->top_bar);
             gtk_widget_hide(hs->right_wrap);
-            gtk_widget_set_hexpand(hs->sidebar_wrap, TRUE);
             gtk_widget_set_size_request(hs->sidebar_wrap, -1, -1);
+            gtk_widget_set_hexpand(hs->sidebar_wrap, TRUE);
+            gtk_widget_set_halign(hs->sidebar_wrap, GTK_ALIGN_FILL);
+            gtk_box_set_child_packing(GTK_BOX(hs->content_split), hs->sidebar_wrap, TRUE,  TRUE,  0, GTK_PACK_START);
+            gtk_box_set_child_packing(GTK_BOX(hs->content_split), hs->right_wrap,   FALSE, FALSE, 0, GTK_PACK_START);
             gtk_widget_show(hs->sidebar_wrap);
         }
     } else {
         gtk_widget_hide(hs->top_bar);
         gtk_widget_set_hexpand(hs->sidebar_wrap, FALSE);
+        gtk_widget_set_halign(hs->sidebar_wrap, GTK_ALIGN_FILL);
         gtk_widget_set_size_request(hs->sidebar_wrap, 224, -1);
+        gtk_box_set_child_packing(GTK_BOX(hs->content_split), hs->sidebar_wrap, FALSE, FALSE, 0, GTK_PACK_START);
+        gtk_box_set_child_packing(GTK_BOX(hs->content_split), hs->right_wrap,   TRUE,  TRUE,  0, GTK_PACK_START);
         gtk_widget_show(hs->sidebar_wrap);
         gtk_widget_show(hs->right_wrap);
     }
@@ -1054,8 +1069,13 @@ static void update_responsive(HikmahSettings *hs) {
 static void on_win_alloc(GtkWidget *w, GdkRectangle *alloc, gpointer d) {
     (void)w;
     HikmahSettings *hs = (HikmahSettings *)d;
-    bool n = (alloc->width < 720);
-    if (n != hs->narrow_mode) { hs->narrow_mode = n; update_responsive(hs); }
+    /* 485px min content + 224px sidebar = 709px exact threshold */
+    bool n = (alloc->width <= 709);
+    if (n != hs->narrow_mode) {
+        if (n && !hs->narrow_mode) hs->mobile_in_detail = true;
+        hs->narrow_mode = n;
+        update_responsive(hs);
+    }
 }
 
 static void on_top_back(GtkWidget *b, gpointer d) {
@@ -1266,7 +1286,7 @@ int main(int argc, char **argv) {
     gtk_window_set_title(GTK_WINDOW(hs.win), "Settings");
     gtk_window_set_default_size(GTK_WINDOW(hs.win), 940, 620);
     gtk_window_set_resizable(GTK_WINDOW(hs.win), TRUE);
-    { GdkGeometry _g = {0}; _g.min_width = 380; _g.min_height = 420;
+    { GdkGeometry _g = {0}; _g.min_width = 485; _g.min_height = 420;
       gtk_window_set_geometry_hints(GTK_WINDOW(hs.win), NULL, &_g, GDK_HINT_MIN_SIZE); }
     gtk_window_set_icon_name(GTK_WINDOW(hs.win), "preferences-system");
     g_signal_connect(hs.win, "destroy",         G_CALLBACK(on_win_destroy), &hs);
@@ -1280,7 +1300,7 @@ int main(int argc, char **argv) {
     hs.top_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_widget_set_name(hs.top_bar, "hs-topbar");
     gtk_widget_set_no_show_all(hs.top_bar, TRUE);
-    hs.back_btn = gtk_button_new_with_label("‹ Back");
+    hs.back_btn = gtk_button_new_with_label("← Back");
     gtk_widget_set_name(hs.back_btn, "hs-back-btn");
     g_signal_connect(hs.back_btn, "clicked", G_CALLBACK(on_top_back), &hs);
     hs.top_title_lbl = gtk_label_new("Settings");
@@ -1288,7 +1308,9 @@ int main(int argc, char **argv) {
     gtk_style_context_add_class(gtk_widget_get_style_context(hs.top_title_lbl), "hs-top-title");
     gtk_box_pack_start(GTK_BOX(hs.top_bar), hs.back_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(hs.top_bar), hs.top_title_lbl, TRUE, TRUE, 0);
+    gtk_widget_set_no_show_all(hs.top_bar, FALSE);
     gtk_widget_show_all(hs.top_bar);
+    gtk_widget_set_no_show_all(hs.top_bar, TRUE);
     gtk_widget_hide(hs.top_bar);
     gtk_box_pack_start(GTK_BOX(hs.root_box), hs.top_bar, FALSE, FALSE, 0);
 
@@ -1331,6 +1353,8 @@ int main(int argc, char **argv) {
     gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(nsc), FALSE);
     hs.nav_list = gtk_list_box_new();
     gtk_widget_set_name(hs.nav_list, "hs-nav-list");
+    gtk_widget_set_hexpand(hs.nav_list, TRUE);
+    gtk_widget_set_halign(hs.nav_list, GTK_ALIGN_FILL);
     g_signal_connect(hs.nav_list, "row-selected",  G_CALLBACK(on_nav_selected),  &hs);
     g_signal_connect(hs.nav_list, "row-activated", G_CALLBACK(on_nav_activated), &hs);
     gtk_container_add(GTK_CONTAINER(nsc), hs.nav_list);
@@ -1391,7 +1415,7 @@ int main(int argc, char **argv) {
     gtk_container_set_border_width(GTK_CONTAINER(hs.xfce_page_box), 18);
     gtk_widget_set_margin_top(hs.xfce_page_box, 6);
     GtkWidget *xhdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    hs.xfce_back_btn = gtk_button_new_with_label("‹ Back");
+    hs.xfce_back_btn = gtk_button_new_with_label("← Back");
     gtk_style_context_add_class(gtk_widget_get_style_context(hs.xfce_back_btn), "hs-sub-back");
     gtk_widget_set_no_show_all(hs.xfce_back_btn, TRUE);
     g_signal_connect(hs.xfce_back_btn, "clicked", G_CALLBACK(on_xfce_back_clicked), &hs);
