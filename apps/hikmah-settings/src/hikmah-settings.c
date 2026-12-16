@@ -301,6 +301,7 @@ void hs_load_config(HikmahSettings *hs) {
             else if (strncmp(line, "CUSTOM_COLOR=", 13) == 0 && line[13] == '#') snprintf(hs->custom_color, sizeof(hs->custom_color), "%.15s", line + 13);
             else if (strncmp(line, "LOCKED=", 7) == 0) hs->locked = (atoi(line + 7) != 0);
             else if (strncmp(line, "HOVER_PEEK=", 11) == 0) hs->enable_hover_peek = (atoi(line + 11) != 0);
+            else if (strncmp(line, "INTELLIGENT_AUTOHIDE=", 21) == 0) hs->intelligent_autohide = (atoi(line + 21) != 0);
             else if (strncmp(line, "DND=", 4) == 0) hs->dnd_enabled = (atoi(line + 4) != 0);
             else if (strncmp(line, "POWER_MODE=", 11) == 0) hs->power_mode = atoi(line + 11);
             else if (strncmp(line, "EYE_COMFORT=", 12) == 0) hs->eye_comfort_on = (atoi(line + 12) != 0);
@@ -352,6 +353,7 @@ void hs_save_and_enforce(HikmahSettings *hs) {
         fprintf(f, "CUSTOM_COLOR=%s\n", hs->custom_color);
         fprintf(f, "LOCKED=%d\n", hs->locked ? 1 : 0);
         fprintf(f, "HOVER_PEEK=%d\n", hs->enable_hover_peek ? 1 : 0);
+        fprintf(f, "INTELLIGENT_AUTOHIDE=%d\n", hs->intelligent_autohide ? 1 : 0);
         fprintf(f, "DND=%d\n", hs->dnd_enabled ? 1 : 0);
         fprintf(f, "POWER_MODE=%d\n", hs->power_mode);
         fprintf(f, "EYE_COMFORT=%d\n", hs->eye_comfort_on ? 1 : 0);
@@ -736,7 +738,8 @@ GtkWidget *hs_make_drill_row(const char *icon_name, const char *title, const cha
 
 GtkWidget *hs_wrap_page(const char *title, const char *subtitle, GtkWidget **out_inner) {
     GtkWidget *sc = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(sc), FALSE);
     GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_container_set_border_width(GTK_CONTAINER(inner), 20);
     gtk_widget_set_margin_top(inner, 6);
@@ -760,7 +763,8 @@ GtkWidget *hs_wrap_page(const char *title, const char *subtitle, GtkWidget **out
 
 GtkWidget *hs_wrap_subpage(const char *title, GCallback back_cb, gpointer back_data, GtkWidget **out_inner) {
     GtkWidget *sc = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(sc), FALSE);
     GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_container_set_border_width(GTK_CONTAINER(inner), 20);
     gtk_widget_set_margin_top(inner, 6);
@@ -1041,7 +1045,7 @@ static void update_responsive(HikmahSettings *hs) {
     } else {
         gtk_widget_hide(hs->top_bar);
         gtk_widget_set_hexpand(hs->sidebar_wrap, FALSE);
-        gtk_widget_set_size_request(hs->sidebar_wrap, 272, -1);
+        gtk_widget_set_size_request(hs->sidebar_wrap, 224, -1);
         gtk_widget_show(hs->sidebar_wrap);
         gtk_widget_show(hs->right_wrap);
     }
@@ -1261,6 +1265,9 @@ int main(int argc, char **argv) {
     gtk_widget_set_name(hs.win, "hikmah-settings-win");
     gtk_window_set_title(GTK_WINDOW(hs.win), "Settings");
     gtk_window_set_default_size(GTK_WINDOW(hs.win), 940, 620);
+    gtk_window_set_resizable(GTK_WINDOW(hs.win), TRUE);
+    { GdkGeometry _g = {0}; _g.min_width = 380; _g.min_height = 420;
+      gtk_window_set_geometry_hints(GTK_WINDOW(hs.win), NULL, &_g, GDK_HINT_MIN_SIZE); }
     gtk_window_set_icon_name(GTK_WINDOW(hs.win), "preferences-system");
     g_signal_connect(hs.win, "destroy",         G_CALLBACK(on_win_destroy), &hs);
     g_signal_connect(hs.win, "size-allocate",   G_CALLBACK(on_win_alloc),   &hs);
@@ -1291,7 +1298,7 @@ int main(int argc, char **argv) {
     /* LEFT SIDEBAR WITH TOP SEARCH */
     hs.sidebar_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_name(hs.sidebar_wrap, "hs-sidebar-wrap");
-    gtk_widget_set_size_request(hs.sidebar_wrap, 272, -1);
+    gtk_widget_set_size_request(hs.sidebar_wrap, 224, -1);
 
     GtkWidget *sbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_container_set_border_width(GTK_CONTAINER(sbox), 10);
@@ -1320,7 +1327,8 @@ int main(int argc, char **argv) {
     gtk_box_pack_start(GTK_BOX(hs.sidebar_wrap), sbox, FALSE, FALSE, 0);
 
     GtkWidget *nsc = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(nsc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(nsc), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(nsc), FALSE);
     hs.nav_list = gtk_list_box_new();
     gtk_widget_set_name(hs.nav_list, "hs-nav-list");
     g_signal_connect(hs.nav_list, "row-selected",  G_CALLBACK(on_nav_selected),  &hs);
@@ -1332,6 +1340,8 @@ int main(int argc, char **argv) {
     /* RIGHT CONTENT PANE */
     hs.right_wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     hs.page_stack = gtk_stack_new();
+    gtk_stack_set_hhomogeneous(GTK_STACK(hs.page_stack), FALSE);
+    gtk_stack_set_vhomogeneous(GTK_STACK(hs.page_stack), FALSE);
     gtk_stack_set_transition_type(GTK_STACK(hs.page_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
     gtk_stack_set_transition_duration(GTK_STACK(hs.page_stack), 120);
     gtk_box_pack_start(GTK_BOX(hs.right_wrap), hs.page_stack, TRUE, TRUE, 0);

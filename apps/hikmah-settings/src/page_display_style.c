@@ -1080,7 +1080,8 @@ GtkWidget *hs_build_themes_page(HikmahSettings *hs) {
     gtk_style_context_add_class(gtk_widget_get_style_context(hs->icon_status_lbl), "hs-row-sub");
     gtk_box_pack_start(GTK_BOX(ipg), hs->icon_status_lbl, FALSE, FALSE, 0);
     GtkWidget *isc = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(isc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(isc), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(isc), FALSE);
     gtk_widget_set_size_request(isc, -1, 240);
     hs->icon_list_box = gtk_list_box_new();
     gtk_style_context_add_class(gtk_widget_get_style_context(hs->icon_list_box), "hs-pack-list");
@@ -1123,7 +1124,8 @@ GtkWidget *hs_build_themes_page(HikmahSettings *hs) {
     gtk_box_pack_end(GTK_BOX(csr), hs->cursor_size_combo, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(cpg), csr, FALSE, FALSE, 0);
     GtkWidget *csc = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(csc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(csc), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(csc), FALSE);
     gtk_widget_set_size_request(csc, -1, 240);
     hs->cursor_list_box = gtk_list_box_new();
     gtk_style_context_add_class(gtk_widget_get_style_context(hs->cursor_list_box), "hs-pack-list");
