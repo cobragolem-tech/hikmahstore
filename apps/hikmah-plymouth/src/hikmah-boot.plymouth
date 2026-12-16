@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Hikmah OS Boot
+Description=Android/Samsung Style Hikmah OS 2.0 Boot Splash (Neon Bar + Powered by Debian)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/hikmah-boot
+ScriptFile=/usr/share/plymouth/themes/hikmah-boot/hikmah-boot.script

@@ -1,0 +1,77 @@
+# Hikmah OS 2.0 (Zahida) — Android/Samsung Style Boot Animation
+Window.SetBackgroundTopColor(0.0, 0.0, 0.0);
+Window.SetBackgroundBottomColor(0.0, 0.0, 0.0);
+
+scr_w = Window.GetWidth();
+scr_h = Window.GetHeight();
+
+# 1. Center-Upper 'Hikmah OS' Glowing Wordmark
+logo_img = Image("logo.png");
+logo_spr = Sprite(logo_img);
+logo_spr.SetX(scr_w / 2 - logo_img.GetWidth() / 2);
+logo_spr.SetY(scr_h * 0.44 - logo_img.GetHeight() / 2);
+logo_spr.SetZ(10);
+logo_spr.SetOpacity(0.0);
+
+# 2. Animated Cyan-Blue Android/ChromeOS Neon Loading Bar (48 smooth frames)
+bar_frames_count = 48;
+for (i = 0; i < bar_frames_count; i++) {
+    if (i < 10)
+        bar_img[i] = Image("bar-0" + i + ".png");
+    else
+        bar_img[i] = Image("bar-" + i + ".png");
+}
+bar_spr = Sprite(bar_img[0]);
+bar_spr.SetX(scr_w / 2 - bar_img[0].GetWidth() / 2);
+bar_spr.SetY(scr_h * 0.56 - bar_img[0].GetHeight() / 2);
+bar_spr.SetZ(10);
+bar_spr.SetOpacity(0.0);
+
+# 3. Bottom 'Powered by Debian' Badge
+pwr_img = Image("powered.png");
+pwr_spr = Sprite(pwr_img);
+pwr_spr.SetX(scr_w / 2 - pwr_img.GetWidth() / 2);
+pwr_spr.SetY(scr_h - pwr_img.GetHeight() - 42);
+pwr_spr.SetZ(10);
+pwr_spr.SetOpacity(0.0);
+
+# 4. Shutdown / Reboot Label
+mode = Plymouth.GetMode();
+msg_spr = Sprite();
+if (mode == "shutdown") {
+    m_img = Image("msg-shutdown.png");
+    msg_spr.SetImage(m_img);
+    msg_spr.SetX(scr_w / 2 - m_img.GetWidth() / 2);
+    msg_spr.SetY(scr_h * 0.56 + 26);
+    msg_spr.SetZ(10);
+} else if (mode == "reboot") {
+    m_img = Image("msg-reboot.png");
+    msg_spr.SetImage(m_img);
+    msg_spr.SetX(scr_w / 2 - m_img.GetWidth() / 2);
+    msg_spr.SetY(scr_h * 0.56 + 26);
+    msg_spr.SetZ(10);
+}
+
+tick = 0;
+fade_in = 0.0;
+
+fun refresh_callback() {
+    tick++;
+    if (fade_in < 1.0) {
+        fade_in = fade_in + 0.045;
+        if (fade_in > 1.0) fade_in = 1.0;
+        logo_spr.SetOpacity(fade_in);
+        bar_spr.SetOpacity(fade_in);
+        pwr_spr.SetOpacity(fade_in);
+    }
+    idx = Math.Int(tick / 1.2) % bar_frames_count;
+    bar_spr.SetImage(bar_img[idx]);
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun quit_callback() {
+    logo_spr.SetOpacity(0.0);
+    bar_spr.SetOpacity(0.0);
+    pwr_spr.SetOpacity(0.0);
+}
+Plymouth.SetQuitFunction(quit_callback);

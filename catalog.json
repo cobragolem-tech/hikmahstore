@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-16T15:35:31Z",
+  "updated_utc": "2026-12-16T15:56:11Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -111,6 +111,18 @@
       "icon": "",
       "size_bytes": 18064,
       "sha256": "332de2f275bd767fe70cf59dcd84baf30a5e0a33b8ad1bf9ea66db3500db71f2"
+    },
+    {
+      "id": "hikmah-plymouth",
+      "name": "Hikmah Boot Animation",
+      "version": "1.0.0",
+      "category": "System",
+      "arch": "amd64",
+      "description": "Android/Samsung Style Hikmah OS 2.0 Boot Splash (Neon Loading Bar + Powered by Debian)",
+      "package": "pool/hikmah-plymouth_1.0.0_amd64.hik",
+      "icon": "",
+      "size_bytes": 88840,
+      "sha256": "0fb10dca93fdda1f86e470cea06b3bb1c112482f7e0eae924d7ee28eb625c048"
     },
     {
       "id": "hikmah-recorder",

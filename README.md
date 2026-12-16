@@ -13,6 +13,7 @@ Official custom app repository for **Hikmah OS 2.0 (Zahida)** (`.hik` packages).
 | **Hikmah Lock Screen** | `hikmah-greeter` | `1.0.4` | System | `pool/hikmah-greeter_1.0.4_amd64.hik` | 22 KB |
 | **Task Manager** | `hikmah-monitor` | `1.0.2` | System | `pool/hikmah-monitor_1.0.2_amd64.hik` | 38 KB |
 | **Notes** | `hikmah-notes` | `2.1.0` | Utilities | `pool/hikmah-notes_2.1.0_amd64.hik` | 17 KB |
+| **Hikmah Boot Animation** | `hikmah-plymouth` | `1.0.0` | System | `pool/hikmah-plymouth_1.0.0_amd64.hik` | 86 KB |
 | **Voice Recorder** | `hikmah-recorder` | `2.0.2` | Multimedia | `pool/hikmah-recorder_2.0.2_amd64.hik` | 25 KB |
 | **Hikmah Settings** | `hikmah-settings` | `2.1.4` | System | `pool/hikmah-settings_2.1.4_amd64.hik` | 62 KB |
 | **Snipping Tool** | `hikmah-snip` | `1.0.3` | Utility | `pool/hikmah-snip_1.0.3_amd64.hik` | 21 KB |
