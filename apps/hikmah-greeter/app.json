@@ -1,12 +1,12 @@
 {
   "id": "hikmah-greeter",
   "name": "Hikmah Lock Screen",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "category": "System",
   "arch": "amd64",
-  "description": "Windows 11 Style Swipe-Up Lock & Login Screen (Zero-Flash Super+L, Visible Cursor, Forced Session & Dark OSK)",
-  "package": "pool/hikmah-greeter_1.0.3_amd64.hik",
+  "description": "Windows 11 Style Swipe-Up Lock Screen with Smooth Fade-In/Out Animation & Dark OSK",
+  "package": "pool/hikmah-greeter_1.0.4_amd64.hik",
   "icon": "",
-  "size_bytes": 22964,
-  "sha256": "26020873e12c5e7146fe0d08354897505020fab973fc3877d8f9f5b6773e3e3d"
+  "size_bytes": 23092,
+  "sha256": "f6a2048ca68949544210ba5aeb30ff0ff713d9f7c1e03a49746f23add7e0e421"
 }

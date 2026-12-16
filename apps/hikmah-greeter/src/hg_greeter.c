@@ -128,7 +128,8 @@ static gboolean on_bg_draw(GtkWidget *w, cairo_t *cr, gpointer d) {
         snprintf(tb, sizeof(tb), "%d:%02d", hr, tm_n.tm_min);
         strftime(db, sizeof(db), "%A, %B %-d", &tm_n);
 
-        double cx = aw * 0.5, cy = ah * 0.27 + sy;
+        double ent_off = (1.0 - pow(a->lock_fade, 2.0)) * 22.0;
+        double cx = aw * 0.5, cy = ah * 0.27 + sy + ent_off;
         double csz = fmax(64.0, fmin(108.0, ah * 0.135));
         draw_ctext(cr, tb, cx, cy, csz, true, al);
         draw_ctext(cr, db, cx, cy + 42.0, fmax(18.0, ah * 0.028), false, al * 0.92);
@@ -290,6 +291,13 @@ static void start_session(GreeterApp *a) {
 static gboolean on_anim_tick(gpointer d) {
     GreeterApp *a = (GreeterApp *)d;
     bool draw = false;
+    if (a->lock_fade < 1.0) {
+        a->lock_fade += 0.08;
+        if (a->lock_fade >= 1.0) a->lock_fade = 1.0;
+        double ease = 1.0 - pow(1.0 - a->lock_fade, 3.0);
+        gtk_widget_set_opacity(a->win, ease);
+        draw = true;
+    }
     if (!a->dragging && fabs(a->curtain_target - a->curtain_prog) > 0.002) {
         a->curtain_prog += (a->curtain_target - a->curtain_prog) * 0.22;
         if (fabs(a->curtain_target - a->curtain_prog) <= 0.004)
@@ -335,6 +343,7 @@ static gboolean on_anim_tick(gpointer d) {
         double op = fmax(0.0, 1.0 - a->unlock_fade * 1.4);
         gtk_widget_set_opacity(a->auth_box, op);
         gtk_widget_set_opacity(a->bottom_bar, op);
+        if (g_lock_mode) gtk_widget_set_opacity(a->win, fmax(0.0, 1.0 - a->unlock_fade));
         draw = true;
         if (a->unlock_fade >= 1.0) {
             a->unlock_fade = 1.0;
@@ -641,6 +650,7 @@ int main(int argc, char **argv) {
     static GreeterApp app;
     memset(&app, 0, sizeof(app));
     app.last_activity = time(NULL);
+    app.lock_fade = g_lock_mode ? 0.0 : 1.0;
 
     if (!g_preview && !g_lock_mode) {
         app.greeter = lightdm_greeter_new();
@@ -818,6 +828,7 @@ int main(int argc, char **argv) {
     gtk_overlay_add_overlay(GTK_OVERLAY(app.overlay), app.bottom_bar);
     gtk_container_add(GTK_CONTAINER(app.win), app.overlay);
 
+    if (g_lock_mode) gtk_widget_set_opacity(app.win, 0.0);
     gtk_widget_show_all(app.win);
     gtk_widget_hide(app.auth_box); gtk_widget_hide(app.osk_box); gtk_widget_hide(app.spinner);
     gtk_widget_hide(app.lbl_caps); gtk_widget_hide(app.btn_back);
