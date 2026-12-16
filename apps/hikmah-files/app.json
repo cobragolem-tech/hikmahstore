@@ -1,0 +1,12 @@
+{
+  "id": "hikmah-files",
+  "name": "Hikmah Files (Nautilus)",
+  "version": "1.0.0",
+  "category": "Utilities",
+  "arch": "amd64",
+  "description": "GNOME Files (Nautilus) + My Computer Extension + Windows 11 My PC & Live Trash + Reboot-Proof D-Bus Bridge",
+  "package": "pool/hikmah-files_1.0.0_amd64.hik",
+  "icon": "",
+  "size_bytes": 6836,
+  "sha256": "36337ba17ffe79b87e0693c041215324ef157f7bb384cf32bdf09e2231383715"
+}

@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-16T14:29:37Z",
+  "updated_utc": "2026-12-16T14:53:25Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -51,6 +51,18 @@
       "icon": "",
       "size_bytes": 59292,
       "sha256": "a068c38ebc7e3e8e218d16c03e03516a2838630736ea4d00c5a254a0b1003fbf"
+    },
+    {
+      "id": "hikmah-files",
+      "name": "Hikmah Files (Nautilus)",
+      "version": "1.0.0",
+      "category": "Utilities",
+      "arch": "amd64",
+      "description": "GNOME Files (Nautilus) + My Computer Extension + Windows 11 My PC & Live Trash + Reboot-Proof D-Bus Bridge",
+      "package": "pool/hikmah-files_1.0.0_amd64.hik",
+      "icon": "",
+      "size_bytes": 6836,
+      "sha256": "36337ba17ffe79b87e0693c041215324ef157f7bb384cf32bdf09e2231383715"
     },
     {
       "id": "hikmah-gallery",
