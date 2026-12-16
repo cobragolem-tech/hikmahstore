@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-16T16:34:37Z",
+  "updated_utc": "2026-12-16T16:40:04Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -139,14 +139,14 @@
     {
       "id": "hikmah-settings",
       "name": "Hikmah Settings",
-      "version": "2.1.4",
+      "version": "2.1.6",
       "category": "System",
       "arch": "amd64",
-      "description": "One UI System Settings for Hikmah OS 2.0",
-      "package": "pool/hikmah-settings_2.1.4_amd64.hik",
+      "description": "One UI System Settings with Live Lock-Wallpaper Sync, User Profile Photo, Display Name & XFCE Mugshot",
+      "package": "pool/hikmah-settings_2.1.6_amd64.hik",
       "icon": "",
-      "size_bytes": 64020,
-      "sha256": "b62224558b1bf5fb78e11f205943197b3b201f960b4386d71aa7006c0716396d"
+      "size_bytes": 56636,
+      "sha256": "38c20b868605d733511775507f4e4cf52d18118d62dbd3dd60768846adc90cc1"
     },
     {
       "id": "hikmah-snip",

@@ -1,3 +1,7 @@
+#include <ctype.h>
+#include <pwd.h>
+#include <unistd.h>
+#include <sys/stat.h>
 /*
  * Hikmah Settings v2.0 — Power & Battery, General Management (Language & Per-App Languages,
  *                         Date & Time w/ 24h, Mouse/Touchpad, Keyboard, 3-Option Reset),
@@ -405,6 +409,184 @@ GtkWidget *hs_build_advanced_page(HikmahSettings *hs) {
 }
 
 /* ==================== 4. ACCOUNTS & BACKUP ==================== */
+
+/* --- Hikmah OS Native User Profile Photo, Display Name & XFCE Mugshot Integration --- */
+static GtkWidget *g_acct_avatar_da = NULL;
+static GtkWidget *g_acct_name_lbl  = NULL;
+
+static void acct_resolve_avatar_path(const HikmahSettings *hs, char *out, size_t n) {
+    char cands[4][600];
+    snprintf(cands[0], sizeof(cands[0]), "/var/cache/hikmah-greeter/avatars/%s", hs->user_name);
+    snprintf(cands[1], sizeof(cands[1]), "%s/.face", hs->home_dir);
+    snprintf(cands[2], sizeof(cands[2]), "%s/.face.icon", hs->home_dir);
+    snprintf(cands[3], sizeof(cands[3]), "/var/lib/AccountsService/icons/%s", hs->user_name);
+    out[0] = '\0';
+    for (int i = 0; i < 4; i++) {
+        struct stat st;
+        if (stat(cands[i], &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && access(cands[i], R_OK) == 0) {
+            snprintf(out, n, "%s", cands[i]);
+            return;
+        }
+    }
+}
+
+static void acct_read_fullname(const HikmahSettings *hs, char *out, size_t n) {
+    struct passwd *pw = getpwnam(hs->user_name);
+    if (!pw) pw = getpwuid(getuid());
+    if (pw && pw->pw_gecos && pw->pw_gecos[0]) {
+        snprintf(out, n, "%s", pw->pw_gecos);
+        char *comma = strchr(out, ',');
+        if (comma) *comma = '\0';
+        if (out[0]) return;
+    }
+    snprintf(out, n, "%s", hs->user_name);
+}
+
+static gboolean on_acct_avatar_draw(GtkWidget *w, cairo_t *cr, gpointer d) {
+    HikmahSettings *hs = (HikmahSettings *)d;
+    int sz = gtk_widget_get_allocated_width(w);
+    double r = sz * 0.5 - 2.0, cx = sz * 0.5, cy = sz * 0.5;
+    char avp[600] = "";
+    acct_resolve_avatar_path(hs, avp, sizeof(avp));
+
+    cairo_save(cr);
+    cairo_arc(cr, cx, cy, r, 0, 2.0 * 3.14159265358979323846);
+    cairo_clip(cr);
+
+    GdkPixbuf *pb = avp[0] ? gdk_pixbuf_new_from_file(avp, NULL) : NULL;
+    if (pb) {
+        int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb);
+        double sc = ((double)sz / (double)pw > (double)sz / (double)ph)
+                    ? ((double)sz / (double)pw) : ((double)sz / (double)ph);
+        cairo_translate(cr, (sz - pw * sc) * 0.5, (sz - ph * sc) * 0.5);
+        cairo_scale(cr, sc, sc);
+        gdk_cairo_set_source_pixbuf(cr, pb, 0, 0);
+        cairo_paint(cr);
+        g_object_unref(pb);
+    } else {
+        cairo_pattern_t *pg = cairo_pattern_create_linear(0, 0, sz, sz);
+        cairo_pattern_add_color_stop_rgb(pg, 0.0, 0.10, 0.38, 0.74);
+        cairo_pattern_add_color_stop_rgb(pg, 1.0, 0.05, 0.16, 0.36);
+        cairo_set_source(cr, pg);
+        cairo_paint(cr);
+        cairo_pattern_destroy(pg);
+
+        char fn[128] = "";
+        acct_read_fullname(hs, fn, sizeof(fn));
+        char ini[2] = { (char)toupper((unsigned char)(fn[0] ? fn[0] : 'H')), '\0' };
+        cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+        cairo_set_font_size(cr, sz * 0.46);
+        cairo_text_extents_t ex;
+        cairo_text_extents(cr, ini, &ex);
+        cairo_set_source_rgba(cr, 0.96, 0.98, 1.0, 0.96);
+        cairo_move_to(cr, cx - ex.width * 0.5 - ex.x_bearing, cy - ex.height * 0.5 - ex.y_bearing);
+        cairo_show_text(cr, ini);
+    }
+    cairo_restore(cr);
+    return FALSE;
+}
+
+static void on_acct_set_avatar(GtkWidget *b, gpointer d) {
+    HikmahSettings *hs = (HikmahSettings *)d;
+    GtkWindow *parent = GTK_WINDOW(gtk_widget_get_toplevel(b));
+    GtkWidget *dlg = gtk_file_chooser_dialog_new(
+        "Choose Profile Photo", parent, GTK_FILE_CHOOSER_ACTION_OPEN,
+        "Cancel", GTK_RESPONSE_CANCEL, "Set Photo", GTK_RESPONSE_ACCEPT, NULL);
+    GtkFileFilter *flt = gtk_file_filter_new();
+    gtk_file_filter_set_name(flt, "Images (PNG, JPG, WEBP)");
+    gtk_file_filter_add_pixbuf_formats(flt);
+    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), flt);
+
+    if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT) {
+        char *fn = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
+        if (fn && fn[0]) {
+            gchar *q = g_shell_quote(fn);
+            gchar *cmd = g_strdup_printf("/usr/local/bin/hikmah-set-avatar %s >/dev/null 2>&1", q);
+            int rc = system(cmd);
+            g_free(cmd);
+            g_free(q);
+            if (rc == 0) {
+                if (g_acct_avatar_da) gtk_widget_queue_draw(g_acct_avatar_da);
+                hs_show_alert(hs, GTK_MESSAGE_INFO, "Profile Photo Updated",
+                              "Your new profile photo is synced to Lock Screen & Login Screen!");
+            }
+            g_free(fn);
+        }
+    }
+    gtk_widget_destroy(dlg);
+}
+
+static void on_acct_clear_avatar(GtkWidget *b, gpointer d) {
+    (void)b;
+    HikmahSettings *hs = (HikmahSettings *)d;
+    char p1[600], p2[600], p3[600];
+    snprintf(p1, sizeof(p1), "%s/.face", hs->home_dir);
+    snprintf(p2, sizeof(p2), "%s/.face.icon", hs->home_dir);
+    snprintf(p3, sizeof(p3), "/var/cache/hikmah-greeter/avatars/%s", hs->user_name);
+    unlink(p1); unlink(p2); unlink(p3);
+    if (g_acct_avatar_da) gtk_widget_queue_draw(g_acct_avatar_da);
+    hs_show_alert(hs, GTK_MESSAGE_INFO, "Profile Photo Removed",
+                  "Reverted to clean bold initial avatar on Lock Screen.");
+}
+
+static void on_acct_change_name(GtkWidget *b, gpointer d) {
+    HikmahSettings *hs = (HikmahSettings *)d;
+    GtkWindow *parent = GTK_WINDOW(gtk_widget_get_toplevel(b));
+    GtkWidget *dlg = gtk_dialog_new_with_buttons(
+        "Change Display Name", parent, GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        "Cancel", GTK_RESPONSE_CANCEL, "Save Name", GTK_RESPONSE_OK, NULL);
+    GtkWidget *box = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+    gtk_container_set_border_width(GTK_CONTAINER(box), 14);
+    gtk_box_set_spacing(GTK_BOX(box), 8);
+
+    GtkWidget *lbl = gtk_label_new("Enter your display name (shown on Lock Screen & Login):");
+    gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
+    GtkWidget *ent = gtk_entry_new();
+    char cur[128] = "";
+    acct_read_fullname(hs, cur, sizeof(cur));
+    gtk_entry_set_text(GTK_ENTRY(ent), cur);
+    gtk_entry_set_activates_default(GTK_ENTRY(ent), TRUE);
+    gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_OK);
+
+    gtk_box_pack_start(GTK_BOX(box), lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), ent, FALSE, FALSE, 0);
+    gtk_widget_show_all(dlg);
+
+    if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_OK) {
+        const char *nn = gtk_entry_get_text(GTK_ENTRY(ent));
+        if (nn && nn[0]) {
+            gchar *qn = g_shell_quote(nn);
+            gchar *qu = g_shell_quote(hs->user_name);
+            gchar *cmd = g_strdup_printf(
+                "pkexec usermod -c %s %s >/dev/null 2>&1 || chfn -f %s %s >/dev/null 2>&1",
+                qn, qu, qn, qu);
+            int rc = system(cmd);
+            g_free(cmd); g_free(qn); g_free(qu);
+            if (rc == 0) {
+                if (g_acct_name_lbl) {
+                    char nb[192];
+                    snprintf(nb, sizeof(nb), "%s  (@%s)", nn, hs->user_name);
+                    gtk_label_set_text(GTK_LABEL(g_acct_name_lbl), nb);
+                }
+                if (g_acct_avatar_da) gtk_widget_queue_draw(g_acct_avatar_da);
+                hs_show_alert(hs, GTK_MESSAGE_INFO, "Display Name Updated",
+                              "Display name updated for Lock Screen & Login!");
+            } else {
+                hs_show_alert(hs, GTK_MESSAGE_ERROR, "Update Cancelled",
+                              "Could not update display name (authentication cancelled).");
+            }
+        }
+    }
+    gtk_widget_destroy(dlg);
+}
+
+static void on_acct_open_mugshot(GtkWidget *b, gpointer d) {
+    (void)b;
+    HikmahSettings *hs = (HikmahSettings *)d;
+    (void)hs;
+    hs_spawn_bg("sh -c 'mugshot; [ -r \"$HOME/.face\" ] && /usr/local/bin/hikmah-set-avatar \"$HOME/.face\" >/dev/null 2>&1 || true'");
+}
+
 static void on_acct_passwd(GtkWidget *b, gpointer d)  { (void)b; (void)d; hs_spawn_bg("x-terminal-emulator -e sh -c 'passwd; echo; read -p \"Press Enter...\" _'"); }
 static void on_acct_adduser(GtkWidget *b, gpointer d) { (void)b; (void)d; hs_spawn_bg("x-terminal-emulator -e sh -c 'read -p \"New username: \" u; sudo adduser \"$u\" && sudo chmod 700 \"/home/$u\"; read -p \"Press Enter...\" _'"); }
 static void on_fix_privacy(GtkWidget *b, gpointer d)  { (void)b; HikmahSettings *hs = d; chmod(hs->home_dir, 0700); if (hs->privacy_status_lbl) gtk_label_set_text(GTK_LABEL(hs->privacy_status_lbl), "Locked Private (chmod 700) — Verified"); }
@@ -422,7 +604,48 @@ GtkWidget *hs_build_accounts_page(HikmahSettings *hs) {
 
     GtkWidget *c1 = hs_make_card();
     char sub[640]; snprintf(sub, sizeof(sub), "Home: %s", hs->home_dir);
-    gtk_box_pack_start(GTK_BOX(c1), hs_make_row_text(hs->user_name, sub), FALSE, FALSE, 0);
+    /* Live Circular Avatar + Display Name Header */
+    GtkWidget *prof_hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
+    g_acct_avatar_da = gtk_drawing_area_new();
+    gtk_widget_set_size_request(g_acct_avatar_da, 64, 64);
+    gtk_widget_set_valign(g_acct_avatar_da, GTK_ALIGN_CENTER);
+    g_signal_connect(g_acct_avatar_da, "draw", G_CALLBACK(on_acct_avatar_draw), hs);
+
+    GtkWidget *prof_meta = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+    gtk_widget_set_valign(prof_meta, GTK_ALIGN_CENTER);
+    char cur_fn[128] = "", fn_lbl[200];
+    acct_read_fullname(hs, cur_fn, sizeof(cur_fn));
+    snprintf(fn_lbl, sizeof(fn_lbl), "%s  (@%s)", cur_fn, hs->user_name);
+    g_acct_name_lbl = gtk_label_new(fn_lbl);
+    gtk_label_set_xalign(GTK_LABEL(g_acct_name_lbl), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(g_acct_name_lbl), "hs-row-title");
+    GtkWidget *prof_sub = gtk_label_new(sub);
+    gtk_label_set_xalign(GTK_LABEL(prof_sub), 0.0f);
+    gtk_style_context_add_class(gtk_widget_get_style_context(prof_sub), "hs-row-sub");
+    gtk_box_pack_start(GTK_BOX(prof_meta), g_acct_name_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(prof_meta), prof_sub, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(prof_hdr), g_acct_avatar_da, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(prof_hdr), prof_meta, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(c1), prof_hdr, FALSE, FALSE, 4);
+
+    /* Profile Photo & Display Name Buttons */
+    GtkWidget *prof_btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *b_av   = gtk_button_new_with_label("Change Profile Photo");
+    GtkWidget *b_rmav = gtk_button_new_with_label("Remove Photo");
+    GtkWidget *b_name = gtk_button_new_with_label("Change Name");
+    g_signal_connect(b_av,   "clicked", G_CALLBACK(on_acct_set_avatar),   hs);
+    g_signal_connect(b_rmav, "clicked", G_CALLBACK(on_acct_clear_avatar), hs);
+    g_signal_connect(b_name, "clicked", G_CALLBACK(on_acct_change_name),  hs);
+    gtk_box_pack_start(GTK_BOX(prof_btns), b_av,   FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(prof_btns), b_rmav, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(prof_btns), b_name, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(c1), prof_btns, FALSE, FALSE, 4);
+
+    /* Official XFCE User Profile (Mugshot) Launcher */
+    gtk_box_pack_start(GTK_BOX(c1), hs_make_drill_row(
+        "avatar-default-symbolic", "XFCE User Profile (About Me)",
+        "Official XFCE profile manager (photo, full name & user details)",
+        NULL, G_CALLBACK(on_acct_open_mugshot), hs), FALSE, FALSE, 4);
     hs_add_card_sep(c1);
     GtkWidget *brow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *b1 = gtk_button_new_with_label("Change Password");

@@ -570,6 +570,26 @@ static void apply_wallpaper_live(HikmahSettings *hs) {
     hs_save_and_enforce(hs);
 }
 
+static void sync_lock_wallpaper_live(const char *src) {
+    if (!src || !src[0]) {
+        unlink("/var/cache/hikmah-greeter/lock-wallpaper");
+        return;
+    }
+    FILE *in = fopen(src, "rb");
+    if (!in) return;
+    const char *tmp = "/var/cache/hikmah-greeter/lock-wallpaper.tmp";
+    const char *dst = "/var/cache/hikmah-greeter/lock-wallpaper";
+    FILE *out = fopen(tmp, "wb");
+    if (!out) { fclose(in); return; }
+    char buf[16384];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) fwrite(buf, 1, n, out);
+    fclose(in);
+    fclose(out);
+    chmod(tmp, 0644);
+    rename(tmp, dst);
+}
+
 static void pick_wall_file(HikmahSettings *hs, bool is_lock) {
     GtkWidget *dlg = gtk_file_chooser_dialog_new(
         is_lock ? "Choose Lock Screen Wallpaper" : "Choose Home Screen Wallpaper",
@@ -588,6 +608,7 @@ static void pick_wall_file(HikmahSettings *hs, bool is_lock) {
         if (fn) {
             if (is_lock) {
                 snprintf(hs->lock_wallpaper, sizeof(hs->lock_wallpaper), "%.511s", fn);
+                sync_lock_wallpaper_live(hs->lock_wallpaper);
                 if (hs->wall_lock_lbl) gtk_label_set_text(GTK_LABEL(hs->wall_lock_lbl), hs->lock_wallpaper);
                 hs_save_and_enforce(hs);
             } else {
@@ -607,6 +628,7 @@ static void on_wall_reset_def(GtkWidget *b, gpointer d) {
     HikmahSettings *hs = (HikmahSettings *)d;
     snprintf(hs->wallpaper, sizeof(hs->wallpaper), "%s", DEFAULT_WALLPAPER);
     snprintf(hs->lock_wallpaper, sizeof(hs->lock_wallpaper), "%s", DEFAULT_WALLPAPER);
+    sync_lock_wallpaper_live(NULL);
     hs->wallpaper_style = 5;
     if (hs->wall_lock_lbl) gtk_label_set_text(GTK_LABEL(hs->wall_lock_lbl), hs->lock_wallpaper);
     apply_wallpaper_live(hs);
@@ -1118,6 +1140,8 @@ GtkWidget *hs_build_themes_page(HikmahSettings *hs) {
 /* ==================== 6. DESKTOP & TASKBAR (HOME SCREEN + SHELL TINT) ==================== */
 static gboolean on_dk_lock(GtkSwitch *s, gboolean st, gpointer d) { (void)s; HikmahSettings *hs = d; hs->locked = st; hs_save_and_enforce(hs); return FALSE; }
 static gboolean on_dk_peek(GtkSwitch *s, gboolean st, gpointer d) { (void)s; HikmahSettings *hs = d; hs->enable_hover_peek = st; hs_save_and_enforce(hs); return FALSE; }
+
+static gboolean on_autohide_switch(GtkSwitch *s, gboolean st, gpointer d) { (void)s; HikmahSettings *hs = d; hs->intelligent_autohide = st; hs_save_and_enforce(hs); return FALSE; }
 static gboolean on_dk_home_ic(GtkSwitch *s, gboolean st, gpointer d) { (void)s; (void)d; hs_spawn_bg(st ? "xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-home -n -t bool -s true 2>/dev/null || true" : "xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-home -n -t bool -s false 2>/dev/null || true"); return FALSE; }
 static gboolean on_dk_trash_ic(GtkSwitch *s, gboolean st, gpointer d){ (void)s; (void)d; hs_spawn_bg(st ? "xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash -n -t bool -s true 2>/dev/null || true" : "xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash -n -t bool -s false 2>/dev/null || true"); return FALSE; }
 
@@ -1193,6 +1217,7 @@ GtkWidget *hs_build_desktop_page(HikmahSettings *hs) {
     gtk_box_pack_start(GTK_BOX(c1), hs_make_switch_row("Lock taskbar layout", "Prevent accidental drag-reordering of pinned icons", hs->locked, G_CALLBACK(on_dk_lock), hs), FALSE, FALSE, 0);
     hs_add_card_sep(c1);
     gtk_box_pack_start(GTK_BOX(c1), hs_make_switch_row("Peek desktop on hover", "Hover over the bottom-right strip to preview desktop", hs->enable_hover_peek, G_CALLBACK(on_dk_peek), hs), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(c1), hs_make_switch_row("Intelligent Auto-Hide", "Slide taskbar down only when a window crosses it", hs->intelligent_autohide, G_CALLBACK(on_autohide_switch), hs), FALSE, FALSE, 0);
     hs_add_card_sep(c1);
     GtkWidget *rrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_box_pack_start(GTK_BOX(rrow), hs_make_row_text("Start Menu recent apps", "Clear recent launch history"), TRUE, TRUE, 0);
