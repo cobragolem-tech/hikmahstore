@@ -107,18 +107,76 @@ GtkWidget *hstore_make_icon_btn(StoreIconKind kind, const char *text, int px) {
     return btn;
 }
 
-GtkWidget *hstore_make_app_badge_icon(const char *pkg_id, const char *category) {
-    GtkIconTheme *th = gtk_icon_theme_get_default();
-    if (th && pkg_id && pkg_id[0]) {
-        if (gtk_icon_theme_has_icon(th, pkg_id)) {
-            GdkPixbuf *pb = gtk_icon_theme_load_icon(th, pkg_id, 42, GTK_ICON_LOOKUP_FORCE_SIZE, NULL);
-            if (pb) {
-                GtkWidget *img = gtk_image_new_from_pixbuf(pb);
-                g_object_unref(pb);
-                return img;
-            }
+static bool read_desktop_icon_name(const char *pkg_id, char *out, size_t n) {
+    char dpath[256];
+    snprintf(dpath, sizeof(dpath), "/usr/share/applications/%s.desktop", pkg_id);
+    FILE *f = fopen(dpath, "r");
+    if (!f) return false;
+    char ln[256];
+    bool ok = false;
+    while (fgets(ln, sizeof(ln), f)) {
+        if (strncmp(ln, "Icon=", 5) == 0) {
+            ln[strcspn(ln, "\r\n")] = '\0';
+            if (ln[5]) { snprintf(out, n, "%s", ln + 5); ok = true; break; }
         }
     }
+    fclose(f);
+    return ok;
+}
+
+static GtkWidget *try_load_svg_file(const char *path) {
+    if (!path || !path[0] || access(path, R_OK) != 0) return NULL;
+    GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(path, 42, 42, TRUE, NULL);
+    if (!pb) return NULL;
+    GtkWidget *img = gtk_image_new_from_pixbuf(pb);
+    g_object_unref(pb);
+    return img;
+}
+
+static GtkWidget *try_load_theme_icon(GtkIconTheme *th, const char *name) {
+    if (!th || !name || !name[0]) return NULL;
+    if (name[0] == '/') return try_load_svg_file(name);
+    if (!gtk_icon_theme_has_icon(th, name)) return NULL;
+    GdkPixbuf *pb = gtk_icon_theme_load_icon(th, name, 42, GTK_ICON_LOOKUP_FORCE_SIZE, NULL);
+    if (!pb) return NULL;
+    GtkWidget *img = gtk_image_new_from_pixbuf(pb);
+    g_object_unref(pb);
+    return img;
+}
+
+GtkWidget *hstore_make_app_badge_icon(const StoreApp *app, const char *pkg_id, const char *category) {
+    GtkIconTheme *th = gtk_icon_theme_get_default();
+    GtkWidget *w = NULL;
+
+    if (pkg_id && pkg_id[0]) {
+        /* 1. Direct system SVG/PNG paths */
+        char p[768];
+        snprintf(p, sizeof(p), "/usr/share/icons/hicolor/scalable/apps/%s.svg", pkg_id);
+        if ((w = try_load_svg_file(p))) return w;
+        snprintf(p, sizeof(p), "/usr/share/pixmaps/%s.svg", pkg_id);
+        if ((w = try_load_svg_file(p))) return w;
+        snprintf(p, sizeof(p), "/usr/share/pixmaps/%s.png", pkg_id);
+        if ((w = try_load_svg_file(p))) return w;
+
+        /* 2. Theme icon by pkg_id */
+        if ((w = try_load_theme_icon(th, pkg_id))) return w;
+
+        /* 3. Icon= from installed .desktop (fixes Calculator, Notes, Settings, etc.) */
+        char desk_ic[160] = "";
+        if (read_desktop_icon_name(pkg_id, desk_ic, sizeof(desk_ic))) {
+            if ((w = try_load_theme_icon(th, desk_ic))) return w;
+        }
+
+        /* 4. Cached GitHub SVG or local ~/hikmahstore source SVG (works for UNINSTALLED apps!) */
+        if (app) {
+            snprintf(p, sizeof(p), "%s/icons/%s.svg", app->cache_dir, pkg_id);
+            if ((w = try_load_svg_file(p))) return w;
+            snprintf(p, sizeof(p), "%s/apps/%s/src/%s.svg", app->local_store, pkg_id, pkg_id);
+            if ((w = try_load_svg_file(p))) return w;
+        }
+    }
+
+    /* 5. Fallback crisp Cairo vector category icon */
     StoreIconKind k = ST_IC_UTILS;
     if (category && strcasestr(category, "system")) k = ST_IC_SYSTEM;
     else if (category && (strcasestr(category, "media") || strcasestr(category, "graphic"))) k = ST_IC_MEDIA;

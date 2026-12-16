@@ -1,12 +1,12 @@
 {
   "id": "hikmah-store",
   "name": "Hikmah Store",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "category": "System",
   "arch": "amd64",
-  "description": "Official Native GTK3 App Store & One-Click Updater for Hikmah OS 2.0",
-  "package": "pool/hikmah-store_1.0.0_amd64.hik",
+  "description": "Official Native GTK3 App Store with Auto-Icon Sync, Fixed Card Grid & Live GitHub Updates",
+  "package": "pool/hikmah-store_1.0.1_amd64.hik",
   "icon": "",
-  "size_bytes": 18224,
-  "sha256": "3682d900744a72b6bc7d2c242f927f0bacbecba4edb4948c8d1bcf7c84598722"
+  "size_bytes": 18436,
+  "sha256": "033a770960fddaf0979b64f7f46ef2e3ac2366331b1b82977f1ce2ee5e5a6d27"
 }

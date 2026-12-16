@@ -323,6 +323,28 @@ static char *read_whole_file(const char *path) {
     return buf;
 }
 
+
+static void hstore_cache_missing_icons(const StoreApp *app) {
+    char idir[700];
+    snprintf(idir, sizeof(idir), "%s/icons", app->cache_dir);
+    mkdir(idir, 0755);
+
+    for (int i = 0; i < app->app_cnt; i++) {
+        const char *id = app->apps[i].id;
+        char sys1[256], csvg[768];
+        snprintf(sys1, sizeof(sys1), "/usr/share/icons/hicolor/scalable/apps/%s.svg", id);
+        snprintf(csvg, sizeof(csvg), "%s/%s.svg", idir, id);
+        if (access(sys1, R_OK) == 0 || access(csvg, R_OK) == 0) continue;
+
+        char cmd[1024];
+        snprintf(cmd, sizeof(cmd),
+                 "curl -fsSL --connect-timeout 3 --max-time 6 '%s/apps/%s/src/%s.svg' -o '%s.tmp' 2>/dev/null "
+                 "&& grep -qi '<svg' '%s.tmp' 2>/dev/null && mv -f '%s.tmp' '%s' || rm -f '%s.tmp'",
+                 HSTORE_REPO_RAW, id, id, csvg, csvg, csvg, csvg, csvg);
+        (void)system(cmd);
+    }
+}
+
 bool hstore_fetch_catalog(StoreApp *app, char *err_buf, size_t err_n) {
     mkdir(app->cache_dir, 0755);
     char cache_json[700], tmp_json[720], local_json[700];
@@ -332,8 +354,8 @@ bool hstore_fetch_catalog(StoreApp *app, char *err_buf, size_t err_n) {
 
     char cmd[1024];
     snprintf(cmd, sizeof(cmd),
-             "curl -fsSL --connect-timeout 8 --max-time 15 '%s/catalog.json' -o '%s' 2>/dev/null",
-             HSTORE_REPO_RAW, tmp_json);
+             "curl -fsSL -H 'Cache-Control: no-cache' --connect-timeout 8 --max-time 15 '%s/catalog.json?t=%ld' -o '%s' 2>/dev/null",
+             HSTORE_REPO_RAW, (long)time(NULL), tmp_json);
     bool online_ok = (system(cmd) == 0 && access(tmp_json, R_OK) == 0);
 
     char *raw = NULL;
@@ -359,6 +381,7 @@ bool hstore_fetch_catalog(StoreApp *app, char *err_buf, size_t err_n) {
     }
 
     hstore_refresh_installed_state(app);
+    if (online_ok) hstore_cache_missing_icons(app);
     if (err_buf) snprintf(err_buf, err_n, online_ok ? "Synced live from GitHub" : "Loaded offline catalog");
     return true;
 }

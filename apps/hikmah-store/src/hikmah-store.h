@@ -19,7 +19,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HSTORE_VER            "1.0.0"
+#define HSTORE_VER            "1.0.1"
 #define HSTORE_DEFAULT_ACCENT "#0078d7"
 #define HSTORE_REPO_RAW       "https://raw.githubusercontent.com/cobragolem-tech/hikmahstore/main"
 #define HSTORE_MAX_APPS       128
@@ -93,7 +93,7 @@ typedef struct {
 
 GtkWidget *hstore_make_icon(StoreIconKind kind, int px);
 GtkWidget *hstore_make_icon_btn(StoreIconKind kind, const char *text, int px);
-GtkWidget *hstore_make_app_badge_icon(const char *pkg_id, const char *category);
+GtkWidget *hstore_make_app_badge_icon(const StoreApp *app, const char *pkg_id, const char *category);
 
 void hstore_load_theme(StoreApp *app);
 void hstore_load_protected_list(StoreApp *app);

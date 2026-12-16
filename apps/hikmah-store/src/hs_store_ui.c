@@ -217,14 +217,15 @@ static void rebuild_grid(StoreApp *a) {
             !strcasestr(e->desc, q) && !strcasestr(e->category, q)) continue;
 
         GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
-        gtk_widget_set_size_request(card, 285, 146);
+        gtk_widget_set_size_request(card, 290, 152);
+        gtk_widget_set_valign(card, GTK_ALIGN_START);
         gtk_style_context_add_class(gtk_widget_get_style_context(card), "hst-card");
 
         GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
         GtkWidget *well = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
         gtk_widget_set_valign(well, GTK_ALIGN_START);
         gtk_style_context_add_class(gtk_widget_get_style_context(well), "hst-icon-well");
-        GtkWidget *ic = hstore_make_app_badge_icon(e->id, e->category);
+        GtkWidget *ic = hstore_make_app_badge_icon(a, e->id, e->category);
         gtk_widget_set_halign(ic, GTK_ALIGN_CENTER); gtk_widget_set_valign(ic, GTK_ALIGN_CENTER);
         gtk_box_pack_start(GTK_BOX(well), ic, TRUE, TRUE, 0);
 
@@ -298,6 +299,8 @@ static void rebuild_grid(StoreApp *a) {
         gtk_box_pack_start(GTK_BOX(card), desc, TRUE, TRUE, 0);
         gtk_box_pack_end(GTK_BOX(card), act, FALSE, FALSE, 0);
         gtk_flow_box_insert(GTK_FLOW_BOX(a->apps_flow), card, -1);
+        GtkWidget *fbc = gtk_widget_get_parent(card);
+        if (fbc) { gtk_widget_set_valign(fbc, GTK_ALIGN_START); gtk_widget_set_vexpand(fbc, FALSE); }
         shown++;
     }
     if (shown == 0) {
@@ -416,6 +419,7 @@ int main(int argc, char **argv) {
     app.apps_flow = gtk_flow_box_new();
     gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(app.apps_flow), GTK_SELECTION_NONE);
     gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(app.apps_flow), TRUE);
+    gtk_widget_set_valign(app.apps_flow, GTK_ALIGN_START);
     gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(app.apps_flow), 2);
     gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(app.apps_flow), 3);
     gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(app.apps_flow), 12);
