@@ -2,7 +2,7 @@
   "store": "Hikmah Store",
   "os": "Hikmah OS 2.0 (Zahida)",
   "repo": "https://github.com/cobragolem-tech/hikmahstore",
-  "updated_utc": "2026-12-16T11:00:06Z",
+  "updated_utc": "2026-12-16T14:29:37Z",
   "apps": [
     {
       "id": "hikmah-calculator",
@@ -63,6 +63,18 @@
       "icon": "",
       "size_bytes": 67284,
       "sha256": "673e5f0fa929185a71a5cce58f809fb323bbf376b123384656354d80c43d7087"
+    },
+    {
+      "id": "hikmah-greeter",
+      "name": "Hikmah Lock Screen",
+      "version": "1.0.0",
+      "category": "System",
+      "arch": "amd64",
+      "description": "Windows 11 Style Swipe-Up LightDM Greeter with Live Acrylic Blur & Built-in Dark OSK",
+      "package": "pool/hikmah-greeter_1.0.0_amd64.hik",
+      "icon": "",
+      "size_bytes": 21036,
+      "sha256": "4294593b54216337908d84d071dcd5d3fafc0dcf1ef1f2cda0101dc61e11856b"
     },
     {
       "id": "hikmah-monitor",

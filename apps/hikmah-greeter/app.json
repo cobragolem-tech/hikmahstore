@@ -1,0 +1,12 @@
+{
+  "id": "hikmah-greeter",
+  "name": "Hikmah Lock Screen",
+  "version": "1.0.0",
+  "category": "System",
+  "arch": "amd64",
+  "description": "Windows 11 Style Swipe-Up LightDM Greeter with Live Acrylic Blur & Built-in Dark OSK",
+  "package": "pool/hikmah-greeter_1.0.0_amd64.hik",
+  "icon": "",
+  "size_bytes": 21036,
+  "sha256": "4294593b54216337908d84d071dcd5d3fafc0dcf1ef1f2cda0101dc61e11856b"
+}
