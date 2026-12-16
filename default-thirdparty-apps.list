@@ -1,4 +1,15 @@
 # Hikmah OS 2.0 (Zahida) — Pre-Installed Default Third-Party Essential Apps
+# Primary File Manager (GNOME Files / Nautilus + My Computer Extension)
+nautilus
+python3-nautilus
+python3-gi
+gir1.2-gtk-4.0
+gir1.2-adw-1
+gvfs-backends
+gvfs-fuse
+dconf-cli
+
+# Silent XFCE Desktop Backend + Archive Tools
 thunar
 xarchiver
 thunar-archive-plugin
@@ -8,7 +19,13 @@ p7zip-full
 unrar-free
 xz-utils
 bzip2
+
+# Minimal Audio Player (All Formats + Tabbed Playlists)
 audacious
 audacious-plugins
+
+# Native Fast PDF & Document Viewer
 atril
+
+# Native GTK Clock, Alarm, Stopwatch & Timer
 gnome-clocks
