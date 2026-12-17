@@ -1,12 +1,12 @@
 {
   "id": "hikmah-store",
   "name": "Hikmah Store",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "category": "System",
   "arch": "amd64",
-  "description": "Unified Play-Store-Style App Store (Flathub + Hikmah OS Apps, Responsive Drawer, App Details & 1-Click Updates)",
-  "package": "pool/hikmah-store_2.0.0_amd64.hik",
+  "description": "Flagship Hikmah OS + Full Flathub Store (Hero Carousel, Category Tiles, Screenshots, ODRS Reviews & Live % Install Progress)",
+  "package": "pool/hikmah-store_2.1.0_amd64.hik",
   "icon": "",
-  "size_bytes": 26016,
-  "sha256": "f5fe43cd8e9c00393449c378d58226fb2ca097c72446b9b9706d5f74849bf86c"
+  "size_bytes": 37148,
+  "sha256": "b8beeeb5d46071cf049ed9c864f4a09069e34db18aefc988f3401a11cb26c26b"
 }
