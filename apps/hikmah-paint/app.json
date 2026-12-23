@@ -1,0 +1,12 @@
+{
+  "id": "hikmah-paint",
+  "name": "Paint",
+  "version": "2.3.0",
+  "category": "Graphics",
+  "arch": "amd64",
+  "description": "Windows 11 Fluent raster graphics editor with Layers, 9 Brushes, 23 Shapes, Transparent PNG, and .paint projects.",
+  "package": "pool/hikmah-paint_2.3.0_amd64.hik",
+  "icon": "",
+  "size_bytes": 72340,
+  "sha256": "c5c27bb76708edb588a6596fd827e8b75b8289d492aa0504ecac50f1917d3e2c"
+}
